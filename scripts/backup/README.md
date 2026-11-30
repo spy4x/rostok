@@ -171,7 +171,9 @@ export default backupConfig
 `afterSuccess` is the program and its arguments, as a list. The runner starts it directly, with no
 shell, so nothing in it is expanded or split; name `sh -c` yourself when you need a shell. It runs
 only when the backup succeeded, after the stopped containers were started again, and gets five
-minutes before it is killed. A hook that fails, cannot start or times out does not fail the
+minutes before it is killed with SIGKILL (a child it forked is not killed, but the runner stops
+waiting for it). The hook inherits the runner's whole environment, including
+`BACKUPS_PASSWORD` and `NTFY_TOKEN_BACKUPS`, so name only programs you trust. A hook that fails, cannot start or times out does not fail the
 backup, since the data is saved: it shows as a warning in the run's report (an ntfy push at default
 priority when every backup succeeded). A value that is not a non-empty list of strings is skipped
 with the same warning.

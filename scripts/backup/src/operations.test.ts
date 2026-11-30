@@ -608,3 +608,58 @@ Deno.test("an afterSuccess hook that runs past its timeout is killed and reporte
     assertEquals(h.config.afterSuccessError, `afterSuccess hook timed out after 0.2s`)
   })
 })
+
+/** Runs the harness hook with a 200 ms timeout and returns how long the runner waited. */
+async function timedAfterSuccess(h: Harness): Promise<number> {
+  const started = Date.now()
+  await h.afterSuccess(200)
+  return Date.now() - started
+}
+
+Deno.test("a timed-out hook whose shell forked a child returns without waiting for the child", async () => {
+  await withHarness({}, async (h) => {
+    h.config.status = BackupStatus.SUCCESS
+    // No `exec`: `sleep` is a grandchild of the runner and holds stderr after the shell dies.
+    h.config.afterSuccess = [await fakeHook(h.dir, `sleep 4; true`)]
+    const waited = await timedAfterSuccess(h)
+    assertEquals(waited < 2_500, true, `runner waited ${waited}ms`)
+    assertEquals(h.config.afterSuccessError, `afterSuccess hook timed out after 0.2s`)
+  })
+})
+
+Deno.test("a hook that ignores SIGTERM is killed at the timeout", async () => {
+  await withHarness({}, async (h) => {
+    h.config.status = BackupStatus.SUCCESS
+    h.config.afterSuccess = [await fakeHook(h.dir, `trap '' TERM; exec sleep 4`)]
+    const waited = await timedAfterSuccess(h)
+    assertEquals(waited < 2_500, true, `runner waited ${waited}ms`)
+    assertEquals(h.config.afterSuccessError, `afterSuccess hook timed out after 0.2s`)
+  })
+})
+
+Deno.test("a hook that exits 0 but leaves a child holding stderr counts as done", async () => {
+  await withHarness({}, async (h) => {
+    h.config.status = BackupStatus.SUCCESS
+    h.config.afterSuccess = [await fakeHook(h.dir, `sleep 4 & exit 0`)]
+    const started = Date.now()
+    await h.afterSuccess(10_000)
+    const waited = Date.now() - started
+    assertEquals(waited < 3_000, true, `runner waited ${waited}ms`)
+    assertEquals(h.config.afterSuccessError, undefined)
+  })
+})
+
+Deno.test("a failing hook's report keeps only the last 500 characters of its stderr", async () => {
+  await withHarness({}, async (h) => {
+    h.config.status = BackupStatus.SUCCESS
+    const body = `printf 'START%01000d' 0 >&2; printf 'END' >&2; exit 1`
+    h.config.afterSuccess = [await fakeHook(h.dir, body)]
+    await h.afterSuccess()
+    const prefix = `afterSuccess hook exited with code 1: `
+    const warning = h.config.afterSuccessError ?? ``
+    assertEquals(warning.startsWith(prefix), true, warning.slice(0, 80))
+    assertEquals(warning.length, prefix.length + 500)
+    assertEquals(warning.endsWith(`END`), true)
+    assertEquals(warning.includes(`START`), false)
+  })
+})
