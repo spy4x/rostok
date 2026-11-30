@@ -114,11 +114,16 @@ interface ScriptRun {
  * chown to another uid works without root. `mkdir`, `stat`, `[` and the
  * rest are the host's real tools. Each fake has its own depth guard, so
  * neither can run inside itself.
+ *
+ * `swapOnMkdir` adds a fake `mkdir` that, asked for `swapOnMkdir.path`,
+ * puts a symlink to `swapOnMkdir.target` there instead: a folder swapped
+ * for a link between mkdir and chown. Any other call runs `/usr/bin/mkdir`.
  */
 async function runScript(
   script: string,
   shell: Shell = "sh",
   fakeSudoExit = 0,
+  swapOnMkdir?: { path: string; target: string },
 ): Promise<ScriptRun> {
   const binDir = await Deno.makeTempDir({ prefix: "rostok-fake-bin-" })
   const sudoLog = join(binDir, "sudo.log")
@@ -152,6 +157,21 @@ printf '%s\\n' "$*" >> ${JSON.stringify(chownLog)}
 `,
       { mode: 0o755 },
     )
+    if (swapOnMkdir) {
+      await Deno.writeTextFile(
+        join(binDir, "mkdir"),
+        `#!/bin/sh
+if [ -n "\${FAKE_MKDIR_DEPTH:-}" ]; then exit 97; fi
+FAKE_MKDIR_DEPTH=1; export FAKE_MKDIR_DEPTH
+for rostok_fake_arg in "$@"; do :; done
+if [ "$rostok_fake_arg" = ${JSON.stringify(swapOnMkdir.path)} ]; then
+  exec /usr/bin/ln -s -- ${JSON.stringify(swapOnMkdir.target)} "$rostok_fake_arg"
+fi
+exec /usr/bin/mkdir "$@"
+`,
+        { mode: 0o755 },
+      )
+    }
     const out = await new Deno.Command(shell === "zsh" ? "zsh" : "/bin/sh", {
       args: shell === "zsh" ? ["-f", "-c", script] : ["-c", script],
       env: {
@@ -955,6 +975,24 @@ for (const needsSudo of [false, true]) {
     }
   })
 
+  Deno.test(`generateVolumeCreationScript (${mode}): an owner folder swapped for a symlink out of VOLUMES_PATH between mkdir and chown is never chowned (#522)`, async () => {
+    const root = await tempRoot("rostok-volumes-owner-swap-")
+    try {
+      await Deno.mkdir(`${root}/volumes`)
+      await Deno.mkdir(`${root}/outside`)
+      const hc = `${root}/volumes/hc`
+      const script = generateVolumeCreationScript(
+        opts(`${root}/volumes`, [hc], { owners: { [hc]: "999:999" }, needsSudo }),
+      )
+      const result = await runScript(script, "sh", 0, { path: hc, target: `${root}/outside` })
+      assertEquals(result.success, false)
+      assertStringIncludes(result.stderr, `resolves to ${root}/outside, outside VOLUMES_PATH`)
+      assertEquals(result.chownCalls, [])
+    } finally {
+      await Deno.remove(root, { recursive: true })
+    }
+  })
+
   Deno.test(`generateVolumeCreationScript (${mode}): a keepOwner folder that is a symlink out of VOLUMES_PATH is refused`, async () => {
     const root = await escapeFixture("rostok-volumes-keep-link-")
     try {
@@ -1134,6 +1172,25 @@ for (const shell of SHELLS) {
       const db = `${root}/v/gitea/db`
       const script = generateVolumeCreationScript(
         opts(`${root}/v`, [db], { keepOwner: [db], needsSudo: true }),
+      )
+      const result = await runScript(script, shell)
+      assertEquals(result.success, false)
+      assertStringIncludes(result.stderr, "outside VOLUMES_PATH")
+      assertEquals(result.chownCalls, [])
+    } finally {
+      await Deno.remove(root, { recursive: true })
+    }
+  })
+
+  Deno.test(`generateVolumeCreationScript (${shell}): as non-root, an existing owner folder behind a symlinked parent out of VOLUMES_PATH is refused (#522)`, async () => {
+    const root = await tempRoot("rostok-volumes-owner-parent-")
+    try {
+      await Deno.mkdir(`${root}/v`)
+      await Deno.mkdir(`${root}/outside/hc`, { recursive: true })
+      await Deno.symlink(`${root}/outside`, `${root}/v/app`)
+      const hc = `${root}/v/app/hc`
+      const script = generateVolumeCreationScript(
+        opts(`${root}/v`, [hc], { owners: { [hc]: "999:999" }, needsSudo: true }),
       )
       const result = await runScript(script, shell)
       assertEquals(result.success, false)

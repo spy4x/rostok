@@ -101,6 +101,7 @@ import {
   loadStackFileMounts,
   loadStackKeepOwner,
   loadStackOwner,
+  pathKey,
 } from "./volumes.ts"
 import {
   type DeployResult,
@@ -386,11 +387,23 @@ export async function runDeploy(
       }
     }
     // #509: an `owner` folder is kept too, and chowned to its owner only when deploy creates it.
+    // #522: two stacks giving one folder different owners is refused, not settled by stack order.
     const owners: Record<string, string> = {}
+    const ownerSource = new Map<string, { stack: string; id: string }>()
     for (const [stackName, resolved] of stackFiles) {
       for (const [rel, id] of Object.entries(await loadStackOwner(stackName, resolved.files))) {
-        owners[`${VOLUMES_PATH}/${rel}`] = id
-        keepOwner.push(`${VOLUMES_PATH}/${rel}`)
+        const path = `${VOLUMES_PATH}/${rel}`
+        const seen = ownerSource.get(pathKey(path))
+        if (seen && seen.id !== id) {
+          throw new UserError(
+            `stacks "${seen.stack}" and "${stackName}" give the folder "${path}" different ` +
+              `owners in their +meta.ts: ${seen.id} and ${id}. Make the two owners agree, or ` +
+              `give each stack its own folder.`,
+          )
+        }
+        ownerSource.set(pathKey(path), { stack: stackName, id })
+        owners[path] = id
+        keepOwner.push(path)
       }
     }
     // #324: a parent volume's chown -R would reach a keepOwner folder; refuse before any remote write.
