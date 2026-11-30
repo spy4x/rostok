@@ -98,8 +98,39 @@ export async function writeDomainFiles(cwd: string): Promise<string[]> {
 
 /** Encrypt every env file of the project, then refresh its `domains.json` files. */
 export async function encryptProjectEnv(cwd: string): Promise<void> {
-  await encryptEnvFiles(cwd)
+  try {
+    await encryptEnvFiles(cwd)
+  } catch (err) {
+    throw explainEncryptError(err, cwd)
+  }
   await writeDomainFiles(cwd)
+}
+
+/** What the env-age64 library's messages say about a line it cannot parse (never its text). */
+const UNPARSEABLE = /unsupported env syntax|CRLF line endings/
+
+/**
+ * Turn `encryptEnvFiles`' combined failure into a `UserError` that names each file relative to
+ * `cwd` and, when a file could not be parsed, says what each line must look like (#481). The
+ * library's reasons are fixed phrases plus a line number, never a line's value, so the message
+ * is safe to print. Any other error is returned unchanged.
+ */
+export function explainEncryptError(err: unknown, cwd: string): unknown {
+  const prefix = "env:encrypt failed for:\n"
+  if (!(err instanceof Error) || !err.message.startsWith(prefix)) return err
+  const failures = err.message.slice(prefix.length).split("\n")
+    .map((line) => line.startsWith(`${cwd}/`) ? line.slice(cwd.length + 1) : line)
+  const lines = [`could not encrypt ${failures.length === 1 ? "this file" : "these files"}:`]
+  lines.push(...failures.map((line) => `  ${line}`))
+  if (failures.some((line) => UNPARSEABLE.test(line))) {
+    lines.push(
+      "Each line of an env file must be KEY=value, a # comment, or blank. Windows line endings " +
+        "(CRLF) are a likely cause: save the file with LF line endings (for example with " +
+        "`dos2unix <file>`), fix any other line the message names, then run " +
+        "`rostok env encrypt` again.",
+    )
+  }
+  return new UserError(lines.join("\n"))
 }
 
 /**
