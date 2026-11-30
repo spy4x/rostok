@@ -52,6 +52,10 @@ services:
       # and delete_todo; all offers them; read-only offers only the tools that change nothing.
       # caldav-mcp refuses to start on any other value.
       - CALDAV_MCP_TOOLS=${CALDAV_MCP_TOOLS:-no-delete}
+      # The owner's IANA zone (Europe/Berlin) for whole-day and floating dates and for what is
+      # overdue. Blank means the container's zone, UTC. caldav-mcp refuses to start on an unknown
+      # name.
+      - CALDAV_MCP_TIME_ZONE=${CALDAV_MCP_TIME_ZONE:-}
     volumes:
       # The OAuth store (Deno KV, /data/oauth.kv): connectors stay signed in across restarts.
       - ${VOLUMES_PATH}/caldav-mcp:/data:z

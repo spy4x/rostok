@@ -125,3 +125,9 @@ Deno.test("caldav-mcp: the build is reproducible: images by digest, source by co
   assertMatch(dockerfile, /test "\$\(git -C \/app rev-parse HEAD\)" = "\$\{CALDAV_MCP_COMMIT\}"/)
   assertMatch(dockerfile, /deno compile --frozen /)
 })
+
+Deno.test("caldav-mcp: the owner's time zone comes from CALDAV_MCP_TIME_ZONE, blank when unset", () => {
+  assertEquals(envEntries(`CALDAV_MCP_TIME_ZONE`), [
+    `CALDAV_MCP_TIME_ZONE=\${CALDAV_MCP_TIME_ZONE:-}`,
+  ])
+})
