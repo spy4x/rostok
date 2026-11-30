@@ -6,7 +6,8 @@
  * {@linkcode StackMeta}. This module holds that type, its runtime schemas, the
  * password generator for secret defaults, and the rules rostok uses to resolve
  * a default or decide whether to prompt. The CLI itself is the package's
- * default export: `deno install -A -n rostok jsr:@rostok/cli`.
+ * default export:
+ * `deno install -g -A --minimum-dependency-age=0 -n rostok jsr:@rostok/cli`.
  *
  * @example A stack's `+meta.ts`
  * ```ts
