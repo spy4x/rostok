@@ -14,6 +14,7 @@ const HC_URL = "https://hc.example.com/ping/0192f0c4-0000-7000-8000-000000000000
 interface Call {
   url: string
   headers: Headers
+  body: string
 }
 
 /** A fetch stub that records every request and answers with `respond`. */
@@ -21,7 +22,7 @@ function recordingFetch(respond: (url: string) => Response) {
   const calls: Call[] = []
   const fetcher = ((input: string | URL | Request, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input)
-    calls.push({ url, headers: new Headers(init?.headers) })
+    calls.push({ url, headers: new Headers(init?.headers), body: String(init?.body ?? "") })
     return Promise.resolve(respond(url))
   }) as typeof fetch
   return { calls, fetcher }
@@ -117,6 +118,19 @@ Deno.test("a fully successful run pings healthchecks success and sends no ntfy p
   const reporter = new BackupReporter(context(), { fetcher, sleep: noSleep })
   await captureLogs(() => reporter.sendNotification(result(0)))
   assertEquals(calls.map((call) => call.url), [HC_URL])
+})
+
+Deno.test("a failed afterSuccess hook alone is a warning: healthchecks success, ntfy push at default priority", async () => {
+  const { calls, fetcher } = okFetch()
+  const reporter = new BackupReporter(context(), { fetcher, sleep: noSleep })
+  const run = result(0)
+  run.backups[0].afterSuccessError = "afterSuccess hook exited with code 3"
+  await captureLogs(() => reporter.sendNotification(run))
+  assertEquals(calls.map((call) => call.url), [HC_URL, NTFY_URL])
+  assertMatch(calls[0].body, /Warnings:\n- db: afterSuccess hook exited with code 3/)
+  assertEquals(calls[1].headers.get("Priority"), "3")
+  assertMatch(calls[1].body, /Warnings:\n• db: afterSuccess hook exited with code 3/)
+  assertMatch(calls[1].headers.get("Title")!, /1\/1 \(100%\)/)
 })
 
 Deno.test("a run with a failed backup pings healthchecks /fail", async () => {

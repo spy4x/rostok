@@ -19,6 +19,74 @@ import {
   ResticCommandOptions,
 } from "./types.ts"
 
+/** How long an `afterSuccess` hook may run before it is killed. */
+export const AFTER_SUCCESS_TIMEOUT_MS = 5 * 60_000
+
+/** How long to keep reading a hook's stderr after it exited: a child it left may hold the pipe. */
+const STDERR_GRACE_MS = 1_000
+
+/** How much of a failed hook's stderr goes into the report. */
+const STDERR_LIMIT = 500
+
+/** Resolves with `promise`'s value, or `null` once `ms` passed; the timer never outlives it. */
+async function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<null>((resolve) => timer = setTimeout(() => resolve(null), ms)),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Runs `argv` with no shell and returns why it failed, or `null` on exit code 0. At `timeoutMs`
+ * the process gets SIGKILL, so a hook that ignores SIGTERM stops too, and the runner returns
+ * without waiting for stderr to close: a child the hook forked may still hold it open.
+ */
+async function runHook(argv: string[], timeoutMs: number): Promise<string | null> {
+  let child: Deno.ChildProcess
+  try {
+    child = new Deno.Command(argv[0], {
+      args: argv.slice(1),
+      stdin: "null",
+      stdout: "null",
+      stderr: "piped",
+    }).spawn()
+  } catch (err) {
+    return `could not run: ${err instanceof Error ? err.message : String(err)}`
+  }
+  const reader = child.stderr.getReader()
+  const decoder = new TextDecoder()
+  let stderr = ""
+  const drained = (async () => {
+    try {
+      for (let r = await reader.read(); !r.done; r = await reader.read()) {
+        stderr = (stderr + decoder.decode(r.value, { stream: true })).slice(-4 * STDERR_LIMIT)
+      }
+    } catch {
+      // Cancelled after a timeout, or the pipe broke: keep what was read.
+    }
+  })()
+  const status = await within(child.status, timeoutMs)
+  if (status === null) {
+    try {
+      child.kill("SIGKILL")
+    } catch {
+      // It exited between the timer and the kill.
+    }
+    await reader.cancel().catch(() => {})
+    await child.status
+    return `timed out after ${timeoutMs / 1000}s`
+  }
+  if ((await within(drained, STDERR_GRACE_MS)) === null) await reader.cancel().catch(() => {})
+  if (status.code === 0) return null
+  const text = stderr.trim().slice(-STDERR_LIMIT)
+  return `exited with code ${status.code}${text ? `: ${text}` : ""}`
+}
+
 export class BackupOperations {
   private backupsPassword: string
   /** Compose target of each stack stopped by this run, keyed by config file name. */
@@ -570,6 +638,26 @@ export class BackupOperations {
         return "Restic was interrupted (code 130)"
       default:
         return baseError || `Restic failed with exit code ${code}`
+    }
+  }
+
+  /**
+   * Runs a backup's `afterSuccess` hook, only when the backup succeeded. The argv goes to the
+   * program as is, with no shell and nothing added from the backup's output or the runner's state.
+   * A hook that exits non-zero, cannot start or runs past `timeoutMs` (it is then killed) leaves
+   * the backup successful and records `afterSuccessError`, which the report shows as a warning.
+   */
+  async runAfterSuccess(
+    config: BackupConfigState,
+    timeoutMs = AFTER_SUCCESS_TIMEOUT_MS,
+  ): Promise<void> {
+    const hook = config.afterSuccess
+    if (config.status !== BackupStatus.SUCCESS || !hook || hook.length === 0) return
+    log(`Running afterSuccess hook: ${hook[0]}`)
+    const failure = await runHook(hook, timeoutMs)
+    if (failure) {
+      config.afterSuccessError = `afterSuccess hook ${failure}`
+      error(`[AFTER_SUCCESS] ${config.name}: ${config.afterSuccessError}`)
     }
   }
 
