@@ -36,6 +36,7 @@ export class StackNotFoundError extends UserError {}
 // Static imports — bundled into the CLI binary via JSR's resolver.
 import traefik from "../stacks/traefik/+meta.ts"
 import gatus from "../stacks/gatus/+meta.ts"
+import glitchtip from "../stacks/glitchtip/+meta.ts"
 import vaultwarden from "../stacks/vaultwarden/+meta.ts"
 import jellyfin from "../stacks/jellyfin/+meta.ts"
 import filebrowser from "../stacks/filebrowser/+meta.ts"
@@ -91,6 +92,7 @@ import authelia from "../stacks/authelia/+meta.ts"
 const STACK_META: Record<string, StackMeta> = {
   traefik,
   gatus,
+  glitchtip,
   vaultwarden,
   jellyfin,
   filebrowser,

@@ -30,6 +30,7 @@ monitoring stacks work together: [monitoring](monitoring.md).
 ### Monitoring
 
 - [gatus](../../stacks/gatus/README.md) — health checks + status page
+- [glitchtip](../../stacks/glitchtip/README.md) — error tracking for apps with a Sentry SDK
 - [healthchecks](../../stacks/healthchecks/README.md) — cron-based
   health monitoring
 - [ntfy](../../stacks/ntfy/README.md) — push notifications / alerting
