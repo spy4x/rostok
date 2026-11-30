@@ -11,7 +11,8 @@
 // async/await function instead of the `encryptEnvFiles(cwd).catch(() =>
 // {})` every call site used to repeat.
 
-import { ageStatus, encryptEnvFiles } from "@spy4x/server/env-age64"
+import { ageStatus } from "@spy4x/server/env-age64"
+import { encryptProjectEnv } from "./domains-file.ts"
 
 /**
  * Re-encrypt every `.env*` under `cwd` to its `.env.age` sibling,
@@ -32,7 +33,7 @@ export async function reencryptAfterWrite(cwd: string): Promise<void> {
       console.info("rostok: no encryption key yet — run `rostok env setup` to enable it.")
       return
     }
-    await encryptEnvFiles(cwd)
+    await encryptProjectEnv(cwd)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     console.warn(

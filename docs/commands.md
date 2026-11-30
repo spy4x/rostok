@@ -111,9 +111,12 @@ fields on a stack entry in `servers/<server>/config.json` decide where a stack g
 { "stacks": [{ "name": "ntfy", "aiCanUse": true, "aiNotes": "token NTFY_TOKEN, topic agents" }] }
 ```
 
-A URL is `https://` plus each of the stack's own `*_DOMAIN` keys in the plaintext `.env.root` and
-server `.env`, with `${SERVER_NAME}` and `${DOMAIN}` filled in. No other value of those files
-reaches `llms.txt`, but run `rostok env decrypt` first: a server without a `.env` is an error.
+A URL is `https://` plus each of the stack's own `*_DOMAIN` keys in `.env.root` and the server
+`.env`, with `${SERVER_NAME}` and `${DOMAIN}` filled in. No other value of those files reaches
+`llms.txt`. When a file is not decrypted (a fresh clone, CI), `rostok llms` reads its domains from
+the plaintext `domains.json` that `rostok env encrypt` writes beside it, so it needs no age key;
+see [Encrypted environment files](usage/ENCRYPTED_ENV_FILES.md#domains-stay-readable). A domain
+key whose copy is missing or older than `.env.age` fails, naming the key.
 Deploy checks the two fields' types and otherwise ignores them. Change a field, then rerun
 `rostok llms`; `rostok llms --check` exits non-zero when the file is out of date and writes
 nothing, so CI or a hook can catch a stale map.
