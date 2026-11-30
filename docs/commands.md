@@ -21,12 +21,16 @@ whose checksum does not match, and installs to `~/.local/bin/rostok`
 Or install from JSR with [Deno](https://deno.land) ≥ 2.0:
 
 ```bash
-deno install -g -A -n rostok jsr:@rostok/cli
+deno install -g -A --minimum-dependency-age=0 -n rostok jsr:@rostok/cli
 ```
 
 `-g`/`--global` is required on Deno 2 for a named executable install
 (`deno install -A -n rostok ...` alone errors with "the following required
-arguments were not provided: --global").
+arguments were not provided: --global"). `--minimum-dependency-age=0` turns
+off Deno's 24-hour wait for new versions: without it, a release published in
+the last day is refused with "Could not find version of '@rostok/cli' that
+matches specified version constraint". The installed `rostok` runs from the
+lockfile written at install time, so it keeps working afterwards.
 
 Encryption is optional but endorsed — the wizard runs to completion without
 a key, and your `.env` files stay plaintext (gitignored). No extra binary to
@@ -40,7 +44,7 @@ release, `rostok upgrade 1.24.0` with a given one. It checks the download
 against `SHA256SUMS`, runs the new binary once with `--version`, and only then
 swaps it in. When the binary's folder is not writable, it says so: run it as
 that folder's owner, e.g. with `sudo`. A JSR install prints the
-`deno install … --force` command to run instead.
+`deno install … --force --minimum-dependency-age=0` command to run instead.
 
 At most once a day, a command also asks GitHub for the latest version while it
 runs, and prints one line after its own output when a newer one exists:

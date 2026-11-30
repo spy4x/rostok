@@ -36,7 +36,10 @@ Deno.test("backup: copies, checks, writes README and a log, then ejects", async 
     assert(ran(fake, "udisksctl power-off -b /dev/sdb"))
     const readme = await Deno.readTextFile(join(fake.mountDir, "README.md"))
     assertStringIncludes(readme, "rostok offline restore --drive")
-    assertStringIncludes(readme, "deno install -g -A -n rostok jsr:@rostok/cli")
+    assertStringIncludes(
+      readme,
+      "deno install -g -A --minimum-dependency-age=0 -n rostok jsr:@rostok/cli",
+    )
     const logs = [...Deno.readDirSync(join(fake.mountDir, "logs"))].map((e) => e.name)
     assertEquals(logs.length, 1)
     assertStringIncludes(logs[0], "_success.log")

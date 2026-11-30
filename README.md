@@ -61,7 +61,9 @@ It checks the download against the release's `SHA256SUMS` and puts `rostok` in
 replaces it with the latest release later; rostok also tells you, at most once
 a day, when a newer one is out (`ROSTOK_NO_UPDATE_CHECK=1` turns that off).
 
-Or, with [Deno](https://deno.land) 2.0 or newer: `deno install -g -A -n rostok jsr:@rostok/cli`.
+Or, with [Deno](https://deno.land) 2.0 or newer:
+`deno install -g -A --minimum-dependency-age=0 -n rostok jsr:@rostok/cli`. The
+`--minimum-dependency-age=0` lets Deno install a release published in the last 24 hours.
 
 ```bash
 mkdir ~/rostok && cd ~/rostok

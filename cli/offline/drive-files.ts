@@ -10,7 +10,8 @@ import { getSize } from "./verify.ts"
 import { type BackupPath, LOGS_DIR } from "./types.ts"
 
 /** How a person installs the CLI that can restore the drive. */
-export const INSTALL_COMMAND = "deno install -g -A -n rostok jsr:@rostok/cli"
+export const INSTALL_COMMAND =
+  "deno install -g -A --minimum-dependency-age=0 -n rostok jsr:@rostok/cli"
 
 /**
  * Makes the drive writable for the current user and creates the target
