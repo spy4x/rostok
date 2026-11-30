@@ -161,6 +161,33 @@ Deno.test("images outdated reports a registry it cannot reach on that row and st
   })
 })
 
+// spy4x/rostok#471: both stacks build a service whose base image tag is a build argument.
+Deno.test("images outdated lists the built base images of the shipped playwright and open-webui stacks", async () => {
+  const dir = await Deno.makeTempDir({ prefix: "rostok-images-" })
+  try {
+    await Deno.mkdir(join(dir, "servers", "home"), { recursive: true })
+    await Deno.writeTextFile(
+      join(dir, "servers", "home", ".env"),
+      "PLAYWRIGHT_IMAGE_TAG=v1.59.0-noble\nOPEN_WEBUI_MCPO_IMAGE_TAG=git-788ff92\n",
+    )
+    await Deno.writeTextFile(
+      join(dir, "servers", "home", "config.json"),
+      JSON.stringify({ stacks: [{ name: "playwright" }, { name: "open-webui" }] }),
+    )
+    const registry = fakeRegistry({
+      "ghcr.io/open-webui/mcpo": { tags: { "git-788ff92": sha("a1"), main: sha("a2") } },
+    })
+    const { result: rows } = await capture(() =>
+      runImagesOutdated("home", dir, { fetch: registry.fetch })
+    )
+    const images = Object.fromEntries(rows.map((r) => [r.variable, r.image]))
+    assertEquals(images.PLAYWRIGHT_IMAGE_TAG, "mcr.microsoft.com/playwright")
+    assertEquals(images.OPEN_WEBUI_MCPO_IMAGE_TAG, "ghcr.io/open-webui/mcpo")
+  } finally {
+    await Deno.remove(dir, { recursive: true })
+  }
+})
+
 Deno.test("images update rewrites the outdated pins in the server's .env, keeps every other line, and tells the user to deploy", async () => {
   await withProject(async (dir) => {
     const { lines } = await capture(() =>
