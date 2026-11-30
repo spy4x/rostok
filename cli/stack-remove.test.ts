@@ -111,6 +111,40 @@ Deno.test("stack remove: a stack not installed on the server fails with a UserEr
   })
 })
 
+Deno.test("stack remove: a malformed config.json is a UserError naming the file, never its contents", async () => {
+  await withTmpDir(async (dir) => {
+    const catalogDir = join(dir, "catalog")
+    await writeLibrespeedCatalog(catalogDir)
+    await seedServer(dir, "home", { DOMAIN: "example.com" })
+    await Deno.writeTextFile(
+      join(dir, "servers", "home", "config.json"),
+      `{"stacks": [hunter2-secret]}`,
+    )
+    const err = await assertRejects(
+      () => stackRemove("librespeed", "home", { cwd: dir, catalogDir }),
+      UserError,
+    )
+    assertStringIncludes(err.message, `${join("servers", "home", "config.json")} is not valid JSON`)
+    assertEquals(err.message.includes("hunter2"), false, err.message)
+  })
+})
+
+for (const text of ["null", "[]"]) {
+  Deno.test(`stack remove: a config.json of ${text} is a UserError naming the file`, async () => {
+    await withTmpDir(async (dir) => {
+      const catalogDir = join(dir, "catalog")
+      await writeLibrespeedCatalog(catalogDir)
+      await seedServer(dir, "home", { DOMAIN: "example.com" })
+      await Deno.writeTextFile(join(dir, "servers", "home", "config.json"), text)
+      await assertRejects(
+        () => stackRemove("librespeed", "home", { cwd: dir, catalogDir }),
+        UserError,
+        `${join("servers", "home", "config.json")} must hold a JSON object`,
+      )
+    })
+  })
+}
+
 // Review fix — tryFindStack must only swallow a genuine "not found in
 // catalog", never an "ambiguous stack name" (findStack throws that when
 // more than one entry's directory name or meta.name matches — a bug in
@@ -171,7 +205,7 @@ Deno.test("stack remove --drop-env: removes from config.json and drops its own e
     })
     assertEquals(result.droppedKeys.sort(), ["LIBRESPEED_DOMAIN", "LIBRESPEED_PASSWORD"])
 
-    const cfg = await readServerConfig(join(dir, "servers", "home"))
+    const cfg = await readServerConfig(join(dir, "servers", "home"), dir)
     assertEquals(cfg.stacks.some((s) => s.name === "librespeed"), false)
 
     const entries = await readEnvFile(join(dir, "servers", "home", ".env"))
@@ -203,7 +237,7 @@ Deno.test("stack remove -n (non-interactive, no --drop-env): removes from config
     assertEquals(result.keptOwnKeys.sort(), ["LIBRESPEED_DOMAIN", "LIBRESPEED_PASSWORD"])
     assertEquals(lines.some((l) => l.includes("--drop-env")), true, lines.join("\n"))
 
-    const cfg = await readServerConfig(join(dir, "servers", "home"))
+    const cfg = await readServerConfig(join(dir, "servers", "home"), dir)
     assertEquals(cfg.stacks.some((s) => s.name === "librespeed"), false)
 
     const entries = await readEnvFile(join(dir, "servers", "home", ".env"))
@@ -356,7 +390,7 @@ Deno.test("stack remove: refuses to remove a stack another installed stack requi
     assertStringIncludes(err.message, "--force")
 
     // Nothing removed — config.json still lists both.
-    const cfg = await readServerConfig(join(dir, "servers", "home"))
+    const cfg = await readServerConfig(join(dir, "servers", "home"), dir)
     assertEquals(cfg.stacks.map((s) => s.name).sort(), ["traefik", "web"])
   })
 })
@@ -371,7 +405,7 @@ Deno.test("stack remove --force: removes a required stack anyway", async () => {
 
     await stackRemove("traefik", "home", { cwd: dir, catalogDir, force: true, dropEnv: true })
 
-    const cfg = await readServerConfig(join(dir, "servers", "home"))
+    const cfg = await readServerConfig(join(dir, "servers", "home"), dir)
     assertEquals(cfg.stacks.map((s) => s.name), ["web"])
   })
 })
@@ -395,7 +429,7 @@ Deno.test("stack remove: config.json still lists the stack when the drop-env que
       cwd: dir,
       catalogDir,
       confirmFn: async () => {
-        const cfg = await readServerConfig(join(dir, "servers", "home"))
+        const cfg = await readServerConfig(join(dir, "servers", "home"), dir)
         stackStillListedWhenAsked = cfg.stacks.some((s) => s.name === "librespeed")
         return true
       },
@@ -403,7 +437,7 @@ Deno.test("stack remove: config.json still lists the stack when the drop-env que
     assertEquals(stackStillListedWhenAsked, true)
 
     // After answering, both config.json and .env reflect the removal.
-    const cfg = await readServerConfig(join(dir, "servers", "home"))
+    const cfg = await readServerConfig(join(dir, "servers", "home"), dir)
     assertEquals(cfg.stacks.some((s) => s.name === "librespeed"), false)
     const entries = await readEnvFile(join(dir, "servers", "home", ".env"))
     assertEquals(entries.some((e) => e.key === "LIBRESPEED_PASSWORD"), false)
@@ -439,7 +473,7 @@ Deno.test("stack remove: a stack no longer in the catalog is removed from config
     assertEquals(result.envCleanupSkipped, true)
     assertEquals(result.droppedKeys, [])
 
-    const cfg = await readServerConfig(join(dir, "servers", "home"))
+    const cfg = await readServerConfig(join(dir, "servers", "home"), dir)
     assertEquals(cfg.stacks.some((s) => s.name === "librespeed"), false)
 
     // Its env values are untouched.
@@ -466,7 +500,7 @@ Deno.test("stack remove: a stack no longer in the catalog can still be blocked b
     )
     assertStringIncludes(err.message, "required by web")
 
-    const cfg = await readServerConfig(join(dir, "servers", "home"))
+    const cfg = await readServerConfig(join(dir, "servers", "home"), dir)
     assertEquals(cfg.stacks.map((s) => s.name).sort(), ["traefik", "web"])
   })
 })
@@ -683,7 +717,7 @@ Deno.test("stack remove --drop-env: a local stack's declared keys are dropped", 
 
     const keys = (await readEnvFile(join(dir, "servers", "home", ".env"))).map((e) => e.key)
     assertEquals(keys.sort(), ["DOMAIN", "MIROTALK_EXTRA"])
-    const cfg = await readServerConfig(join(dir, "servers", "home"))
+    const cfg = await readServerConfig(join(dir, "servers", "home"), dir)
     assertEquals(cfg.stacks, [])
   })
 })

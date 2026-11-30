@@ -304,6 +304,40 @@ Deno.test("stack add on an unknown stack name fails as a UserError naming the ca
   })
 })
 
+Deno.test("stack add: a malformed config.json is a UserError naming the file, never its contents", async () => {
+  await withTmpDir(async (dir) => {
+    const catalogDir = join(dir, "catalog")
+    await writeCatalog(catalogDir, { demo: IMAGE_STACK_META("demo", "1.0") })
+    await seedServer(dir, "test", { DOMAIN: "example.com" })
+    await Deno.writeTextFile(
+      join(dir, "servers", "test", "config.json"),
+      `{"stacks": [hunter2-secret]}`,
+    )
+    const err = await assertRejects(
+      () => stackAdd("demo", "test", { cwd: dir, catalogDir }),
+      UserError,
+    )
+    assertStringIncludes(err.message, `${join("servers", "test", "config.json")} is not valid JSON`)
+    assertEquals(err.message.includes("hunter2"), false, err.message)
+  })
+})
+
+for (const text of ["null", "[]"]) {
+  Deno.test(`stack add: a config.json of ${text} is a UserError naming the file`, async () => {
+    await withTmpDir(async (dir) => {
+      const catalogDir = join(dir, "catalog")
+      await writeCatalog(catalogDir, { demo: IMAGE_STACK_META("demo", "1.0") })
+      await seedServer(dir, "test", { DOMAIN: "example.com" })
+      await Deno.writeTextFile(join(dir, "servers", "test", "config.json"), text)
+      await assertRejects(
+        () => stackAdd("demo", "test", { cwd: dir, catalogDir }),
+        UserError,
+        `${join("servers", "test", "config.json")} must hold a JSON object`,
+      )
+    })
+  })
+}
+
 Deno.test("stack add on a missing server fails and writes nothing", async () => {
   await withTmpDir(async (dir) => {
     const catalogDir = join(dir, "catalog")

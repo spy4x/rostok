@@ -71,7 +71,7 @@ export async function checkPins(
   const isServer = await Deno.stat(envPath).then((s) => s.isFile).catch(() => false)
   if (!isServer) throw new UserError(serverNotFoundMessage(server, envPath))
 
-  const stacks = (await readServerConfig(serverDir)).stacks.map((s) => s.name)
+  const stacks = (await readServerConfig(serverDir, cwd)).stacks.map((s) => s.name)
   if (stack !== undefined && !stacks.includes(stack)) {
     throw new UserError(`stack '${stack}' is not on server '${server}'.`)
   }
