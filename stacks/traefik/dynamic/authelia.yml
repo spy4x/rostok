@@ -10,7 +10,7 @@ http:
     # app that trusts it takes the visitor for someone else.
     #
     # A server file of its own that defines `authelia` replaces this file at deploy
-    # (before.deploy.ts), so the two never conflict.
+    # (before.deploy.ts), so Traefik never sees two definitions.
     authelia:
       forwardAuth:
         address: http://hl-authelia:9091/api/authz/forward-auth
