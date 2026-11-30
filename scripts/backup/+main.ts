@@ -124,6 +124,9 @@ class BackupRunner {
         backup.status = BackupStatus.SUCCESS
       }
 
+      // After the workflow's `finally` restarted the containers, and only on success.
+      await this.operations.runAfterSuccess(backup)
+
       // Record duration
       backup.durationMs = Date.now() - backupStartTime
       const durationSeconds = (backup.durationMs / 1000).toFixed(1)

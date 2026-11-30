@@ -15,4 +15,11 @@ export interface BackupConfig {
   containers?: {
     stop: "default" | string[]
   }
+  /**
+   * A command run after a successful backup, once the stopped containers run again: the program
+   * and its arguments, run as is, with no shell (name `sh -c` yourself to get one). It gets
+   * five minutes to finish. A failing hook is reported as a warning; the backup
+   * stays successful.
+   */
+  afterSuccess?: string[]
 }

@@ -80,6 +80,8 @@ interface Harness {
   resticLog: () => string[]
   /** Calls the private `ensureRepository` with the harness config. */
   ensureRepository: (repoPath: string) => Promise<boolean>
+  /** Calls `runAfterSuccess` with the harness config. */
+  afterSuccess: (timeoutMs?: number) => Promise<void>
   run: (
     action: "start" | "stop",
     config?: BackupConfigState,
@@ -144,6 +146,7 @@ async function withHarness(
       envLog: () => lines(`env.log`),
       resticLog: () => lines(`restic.log`),
       ensureRepository: (repoPath) => ops[`ensureRepository`](config, repoPath),
+      afterSuccess: (timeoutMs) => ops.runAfterSuccess(config, timeoutMs),
       run: async (action, c = config) => {
         await ops.manageContainers(c, action)
         return c
@@ -522,5 +525,86 @@ Deno.test("inits a missing repository whose folder holds no restic data", async 
       `-r ${repo} cat config`,
     ])
     assertEquals(h.config.error, undefined)
+  })
+})
+
+/**
+ * Writes an `afterSuccess` fake to `<dir>/hook`: it logs each argument on its own line to
+ * `<dir>/hook.log`, then runs `body`. It refuses to run from inside itself (depth guard).
+ */
+async function fakeHook(dir: string, body = `exit 0`): Promise<string> {
+  const path = `${dir}/hook`
+  await Deno.writeTextFile(
+    path,
+    `#!/bin/sh
+if [ -n "$FAKE_HOOK_DEPTH" ]; then echo "fake hook recursed" >&2; exit 99; fi
+export FAKE_HOOK_DEPTH=1
+printf '%s\\n' "$@" >> '${dir}/hook.log'
+${body}
+`,
+    { mode: 0o755 },
+  )
+  return path
+}
+
+const hookCalls = (dir: string): string[] | null => {
+  try {
+    return Deno.readTextFileSync(`${dir}/hook.log`).split("\n").filter(Boolean)
+  } catch {
+    return null
+  }
+}
+
+Deno.test("afterSuccess hook runs after a successful backup with its argv as is, no shell", async () => {
+  await withHarness({}, async (h) => {
+    h.config.status = BackupStatus.SUCCESS
+    h.config.afterSuccess = [await fakeHook(h.dir), `$HOME`, `a b; touch ${h.dir}/injected`]
+    await h.afterSuccess()
+    assertEquals(hookCalls(h.dir), [`$HOME`, `a b; touch ${h.dir}/injected`])
+    assertEquals(h.config.status, BackupStatus.SUCCESS)
+    assertEquals(h.config.afterSuccessError, undefined)
+    assertEquals(await Deno.stat(`${h.dir}/injected`).then(() => true, () => false), false)
+  })
+})
+
+Deno.test("afterSuccess hook is skipped after a failed backup", async () => {
+  await withHarness({}, async (h) => {
+    h.config.status = BackupStatus.ERROR
+    h.config.afterSuccess = [await fakeHook(h.dir)]
+    await h.afterSuccess()
+    assertEquals(hookCalls(h.dir), null)
+    assertEquals(h.config.afterSuccessError, undefined)
+  })
+})
+
+Deno.test("a failing afterSuccess hook records a warning and leaves the backup successful", async () => {
+  await withHarness({}, async (h) => {
+    h.config.status = BackupStatus.SUCCESS
+    h.config.afterSuccess = [await fakeHook(h.dir, `echo "db not ready" >&2; exit 3`)]
+    await h.afterSuccess()
+    assertEquals(h.config.status, BackupStatus.SUCCESS)
+    assertEquals(h.config.afterSuccessError, `afterSuccess hook exited with code 3: db not ready`)
+  })
+})
+
+Deno.test("an afterSuccess hook that cannot start records a warning, not a failure", async () => {
+  await withHarness({}, async (h) => {
+    h.config.status = BackupStatus.SUCCESS
+    h.config.afterSuccess = [`${h.dir}/no-such-program`]
+    await h.afterSuccess()
+    assertEquals(h.config.status, BackupStatus.SUCCESS)
+    assertStringIncludes(h.config.afterSuccessError ?? ``, `afterSuccess hook could not run`)
+  })
+})
+
+Deno.test("an afterSuccess hook that runs past its timeout is killed and reported", async () => {
+  await withHarness({}, async (h) => {
+    h.config.status = BackupStatus.SUCCESS
+    h.config.afterSuccess = [await fakeHook(h.dir, `exec sleep 30`)]
+    const started = Date.now()
+    await h.afterSuccess(200)
+    assertEquals(Date.now() - started < 10_000, true)
+    assertEquals(h.config.status, BackupStatus.SUCCESS)
+    assertEquals(h.config.afterSuccessError, `afterSuccess hook timed out after 0.2s`)
   })
 })

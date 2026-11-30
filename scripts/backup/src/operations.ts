@@ -19,6 +19,9 @@ import {
   ResticCommandOptions,
 } from "./types.ts"
 
+/** How long an `afterSuccess` hook may run before it is killed. */
+export const AFTER_SUCCESS_TIMEOUT_MS = 5 * 60_000
+
 export class BackupOperations {
   private backupsPassword: string
   /** Compose target of each stack stopped by this run, keyed by config file name. */
@@ -570,6 +573,45 @@ export class BackupOperations {
         return "Restic was interrupted (code 130)"
       default:
         return baseError || `Restic failed with exit code ${code}`
+    }
+  }
+
+  /**
+   * Runs a backup's `afterSuccess` hook, only when the backup succeeded. The argv goes to the
+   * program as is, with no shell and nothing added from the backup's output or the runner's state.
+   * A hook that exits non-zero, cannot start or runs past `timeoutMs` (it is then killed) leaves
+   * the backup successful and records `afterSuccessError`, which the report shows as a warning.
+   */
+  async runAfterSuccess(
+    config: BackupConfigState,
+    timeoutMs = AFTER_SUCCESS_TIMEOUT_MS,
+  ): Promise<void> {
+    const hook = config.afterSuccess
+    if (config.status !== BackupStatus.SUCCESS || !hook || hook.length === 0) return
+    log(`Running afterSuccess hook: ${hook[0]}`)
+    const signal = AbortSignal.timeout(timeoutMs)
+    let failure: string | null = null
+    try {
+      const { code, stderr } = await new Deno.Command(hook[0], {
+        args: hook.slice(1),
+        stdin: "null",
+        stdout: "null",
+        stderr: "piped",
+        signal,
+      }).output()
+      if (signal.aborted) failure = `timed out after ${timeoutMs / 1000}s`
+      else if (code !== 0) {
+        const text = new TextDecoder().decode(stderr).trim().slice(-500)
+        failure = `exited with code ${code}${text ? `: ${text}` : ""}`
+      }
+    } catch (err) {
+      failure = signal.aborted
+        ? `timed out after ${timeoutMs / 1000}s`
+        : `could not run: ${err instanceof Error ? err.message : String(err)}`
+    }
+    if (failure) {
+      config.afterSuccessError = `afterSuccess hook ${failure}`
+      error(`[AFTER_SUCCESS] ${config.name}: ${config.afterSuccessError}`)
     }
   }
 
