@@ -50,21 +50,35 @@ export function literalIncludePattern(snapshotPath: string): string {
 }
 
 /**
- * Puts the restored folders in place. Data already at a destination is
- * renamed to `<destination>.backup-<stamp>` and never deleted. Each restored
- * folder is renamed into place, not copied, so it keeps the owner and mode
- * restic gave it; `from` must therefore be on the destination's filesystem.
- *
- * When one folder cannot be put in place, every folder already swapped goes
- * back as it was, so the service never starts on half of a snapshot.
- * Returns the paths the old data was renamed to.
+ * Throws, before anything is stopped or moved, when a restore could not be
+ * put in place whole: restic did not unpack one of the paths, or the name the
+ * live data would be kept under (`<destination>.backup-<stamp>`) is taken. A
+ * rename onto a taken name would replace a file or an empty folder there.
  */
-export async function applyRestore(moves: RestoreMove[], stamp: string): Promise<string[]> {
-  for (const { from } of moves) {
+export async function assertRestorable(moves: RestoreMove[], stamp: string): Promise<void> {
+  for (const { from, to } of moves) {
     if (!await exists(from)) {
       throw new Error(`The snapshot did not restore ${from}; nothing was changed.`)
     }
+    if (await exists(`${to}.backup-${stamp}`)) {
+      throw new Error(`${to}.backup-${stamp} already exists; nothing was changed.`)
+    }
   }
+}
+
+/**
+ * Puts the restored files and folders in place. Data already at a destination
+ * is renamed to `<destination>.backup-<stamp>` and never deleted. Each restored
+ * path is renamed into place, not copied, so it keeps the owner, mode and
+ * extended attributes restic gave it; `from` must therefore be on the
+ * destination's filesystem.
+ *
+ * When one path cannot be put in place, every path already swapped goes back
+ * as it was, so the service never starts on half of a snapshot.
+ * Returns the paths the old data was renamed to.
+ */
+export async function applyRestore(moves: RestoreMove[], stamp: string): Promise<string[]> {
+  await assertRestorable(moves, stamp)
   const done: Array<RestoreMove & { kept?: string }> = []
   try {
     for (const { from, to } of moves) {
@@ -104,7 +118,10 @@ async function exists(path: string): Promise<boolean> {
     await Deno.lstat(path)
     return true
   } catch (err) {
-    if (err instanceof Deno.errors.NotFound) return false
+    // A file where a parent folder should be: nothing can be at the path.
+    if (err instanceof Deno.errors.NotFound || err instanceof Deno.errors.NotADirectory) {
+      return false
+    }
     throw err
   }
 }

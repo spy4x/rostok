@@ -234,17 +234,26 @@ backup's cron line. Only root can give restored files back the owners the
 snapshot recorded. There is no `deno task` for it: the script reads no env file
 by itself, so every setting comes from the files you name.
 
-The script takes the newest snapshot unless you name one, asks for a typed `yes`,
-then:
+The script takes the newest snapshot unless you name one, asks for a typed `yes`
+(piped input works too: `echo yes | deno run ...`), then:
 
-1. stops the service's containers, the same ones the backup stops;
-2. unpacks each folder of the snapshot into a `.restore-*` folder next to its
-   destination, not into the system temp folder, so each disk needs free room
-   for a second copy of its own folder;
-3. renames the data now in place to `<folder>.backup-<time>` and renames the
-   restored folder in, with the owners and modes from the snapshot. If one
-   folder cannot be put in place, the others go back as they were;
-4. starts the containers again, also when a step failed or you pressed Ctrl-C.
+1. unpacks each source path of the snapshot, a folder or a single file, into a
+   `.restore-*` folder next to its destination, not into the system temp
+   folder, so each disk needs free room for a second copy of its own data. The
+   service keeps running meanwhile;
+2. checks that every path was unpacked and that no `<path>.backup-<time>` is
+   taken. A failure in steps 1 and 2 stops nothing and changes no data;
+3. stops the service's containers, the same ones the backup stops: by name with
+   `docker stop`, or the whole compose stack for `stop: "default"`. A container
+   that does not stop ends the restore before any data moves;
+4. renames the data now in place to `<path>.backup-<time>` and renames the
+   restored path in, with the owners, modes and extended attributes from the
+   snapshot. If one path cannot be put in place, the others go back as they
+   were;
+5. starts the containers again, also when a step failed or you pressed Ctrl-C.
+
+Source paths may be absolute and outside `VOLUMES_PATH`, as for an app deployed
+without rostok: each one is put back at the path the backup config names.
 
 Nothing is deleted. When the service works, remove the `.backup-<time>` folders
 by hand.
