@@ -64,8 +64,15 @@ link in the footer calls this.
 ## Adding services
 
 The service list is `servers/<server>/configs/oko/config.json` in your rostok project. Edit it
-there and deploy: deploy copies it to `${PATH_APPS}/configs/oko/config.json`, and oko picks up the
-change without a restart. An edit made on the server itself is overwritten by the next deploy.
+there and deploy: deploy copies it to `${PATH_APPS}/configs/oko/config.json`. The copy is a new
+file, and the container's single-file mount keeps the old one, so oko sees the change only after a
+restart. Let deploy do that by listing the file on the stack in `servers/<server>/config.json`:
+
+```json
+{ "name": "oko", "watchFilesAndRestartIfChanged": ["configs/oko/config.json"] }
+```
+
+An edit made on the server itself is overwritten by the next deploy.
 
 Each server in `servers` has a `name` and a list of `services`. Each service needs a `name` and a
 `url`. For a status marker, set both `endpoint` (the gatus endpoint key) and `gatus_host` (the first
