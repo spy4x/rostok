@@ -49,6 +49,7 @@ Optional, for [Public with OAuth](#public-with-oauth), set by hand in the server
 | `CALDAV_MCP_AUTH_PEPPER`            | empty, secret                            | The pepper the hash was made with      |
 | `CALDAV_MCP_ALLOW_TOKEN_WITH_OAUTH` | `false`                                  | `true` accepts the token next to OAuth |
 | `CALDAV_MCP_TOOLS`                  | `no-delete`                              | Which tools clients get, see below     |
+| `CALDAV_MCP_TIME_ZONE`              | empty (UTC)                              | Owner's IANA zone, see below           |
 
 A blank `CALDAV_MCP_TRUSTED_PROXIES` makes caldav-mcp take every request's address as the client's.
 Behind Traefik that is Traefik's own address, so on a public server all clients share one rate
@@ -61,6 +62,11 @@ stolen or misused token cannot delete a calendar, event or task. It can still ov
 the fields of one through `update_event` and `update_todo`. `all` offers the delete tools too, and
 `read-only` offers only the tools that change nothing. caldav-mcp refuses to start on any other
 value. The setting applies to every client of this server.
+
+`CALDAV_MCP_TIME_ZONE` (an IANA name such as `Europe/Berlin`) is the zone caldav-mcp reads whole-day
+dates and times without a zone in, and uses to decide which tasks are overdue. Blank keeps the
+container's zone, UTC: far from UTC, a task due today can show as overdue, or not yet due, for
+hours each day. caldav-mcp refuses to start on a name it does not know.
 
 For Stalwart on `mail.${DOMAIN}`, the URL is `https://mail.${DOMAIN}/dav/cal/`.
 The username is the full mailbox address (e.g. `you@example.com`).

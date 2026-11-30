@@ -93,5 +93,10 @@ export default {
       default: "false",
       required: false,
     },
+    {
+      // No default: blank keeps caldav-mcp on the container's zone, UTC.
+      key: "CALDAV_MCP_TIME_ZONE",
+      required: false,
+    },
   ],
 } satisfies StackMeta
