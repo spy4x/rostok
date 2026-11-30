@@ -277,7 +277,7 @@ export const AUTHELIA_FILE = "authelia.yml"
 /**
  * Whether a dynamic config file's text defines an HTTP middleware named `authelia`. Traefik also
  * reads Go templates, which may not parse as YAML; such a file counts when any line starts an
- * `authelia:` key, so a doubt keeps the server's own definition rather than a conflict.
+ * `authelia:` key, so a doubt keeps the server's own definition rather than two of them.
  */
 export function definesAutheliaMiddleware(text: string): boolean {
   try {
@@ -290,9 +290,10 @@ export function definesAutheliaMiddleware(text: string): boolean {
 
 /**
  * Remove the catalog's `authelia.yml` from `dest` when a server file other than it (one of
- * `copied`, already in `dest`) defines the `authelia` middleware itself. Traefik's file provider
- * reports a conflict when two files define one middleware, so the server's own definition, which
- * predates the catalog's, wins. Returns the name of the server file that does, if any.
+ * `copied`, already in `dest`) defines the `authelia` middleware itself. When two files define one
+ * middleware, Traefik keeps the file whose name sorts first and skips the other with a warning, so
+ * dropping ours makes the server's own definition, which predates the catalog's, win whatever its
+ * file is called. Returns the name of the server file that does, if any.
  */
 export async function dropShippedAuthelia(
   dest: string,
