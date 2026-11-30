@@ -123,6 +123,32 @@ with:
 The user's project folder is a plain Git repo. They commit `*.age`
 files; `.env` files stay on disk.
 
+### config.json stack fields
+
+`servers/<name>/config.json` is `{ "stacks": [ ... ] }`, one entry per
+stack. `rostok stack add` writes `name`; every other field is optional
+and set by hand. A file that is not valid JSON stops `rostok deploy` and
+`rostok llms` with an error naming the file.
+
+| Field                           | Type     | Default         | Meaning                                                                                                                                                    |
+| ------------------------------- | -------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                          | string   | required        | The stack's folder under `stacks/`, from the catalog or the project. Lowercase letters, digits, `-` and `_`, at most 63 characters.                       |
+| `deployAs`                      | string   | `name`          | The compose project name (`docker compose -p`) the stack deploys under. Same characters as `name`.                                                         |
+| `envs`                          | object   | `{}`            | Extra `KEY: value` lines for the stack's `.env`, with `${VAR}` filled from the server's env; a key the `.env` already sets is not added again.              |
+| `watchFilesAndRestartIfChanged` | string[] | `[]`            | Paths relative to `PATH_APPS` on the server; when a deploy adds, changes or removes one of them, the stack's containers restart.                          |
+| `aiCanUse`                      | boolean  | unset           | Whether AI agents may use the service: `true` yes, `false` never, unset ask the owner. Read by `rostok llms`; deploy only checks its type.                 |
+| `aiNotes`                       | string   | unset           | How an agent should use the service, printed in `llms.txt` on one line. Read by `rostok llms`; deploy only checks its type.                               |
+
+```json
+{
+  "stacks": [
+    { "name": "traefik" },
+    { "name": "ntfy", "aiCanUse": true, "aiNotes": "topic agents" },
+    { "name": "gatus", "watchFilesAndRestartIfChanged": ["stacks/gatus/config.yml"] }
+  ]
+}
+```
+
 ## Data flow
 
 ```

@@ -74,8 +74,8 @@ when the output is not a terminal, when `CI` is set, and with
 | `rostok env encrypt`                         | Encrypt `.env` → `.env.age` (per-server + root, and each `configs/<app>.env`)    |
 | `rostok env decrypt`                         | Decrypt `.env.age` → `.env`                                                      |
 | `rostok env status`                          | Encryption posture + next steps                                                  |
-| `rostok llms [--check]`                      | Write `llms.txt`, the map of services for AI agents. `--check` fails when it is out of date. [Details](#service-map-for-ai-agents) |
 | `rostok env setup`                           | Generate `.age/key.txt` — `rostok` hides the key generation for you              |
+| `rostok llms [--check]`                      | Write `llms.txt`, the map of services for AI agents. `--check` fails when it is out of date. [Details](#service-map-for-ai-agents) |
 | `rostok offline status`                      | Backup paths, disks and tools for the external-drive copy. Changes nothing       |
 | `rostok offline backup --drive <disk>`       | Copy the restic repositories to the external drive, check them, SMART test, eject |
 | `rostok offline verify --drive <disk>`       | Check the copies on the drive and run a SMART test; copies nothing               |
@@ -101,7 +101,8 @@ names the keys it does declare.
 `rostok llms`, run from the project root, writes `llms.txt` there: every stack of every server,
 with its URLs, its catalog description and your notes, in three sections. An AI agent reads it to
 find a service, such as ntfy to notify you, and to learn whether it may use it. Two optional
-fields on a stack entry in `servers/<server>/config.json` decide where a stack goes:
+fields on a stack entry in `servers/<server>/config.json` decide where a stack goes (every field:
+[config.json stack fields](usage/architecture.md#configjson-stack-fields)):
 
 | Field      | Type    | Meaning                                                                       |
 | ---------- | ------- | ----------------------------------------------------------------------------- |
