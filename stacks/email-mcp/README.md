@@ -214,6 +214,10 @@ its later fixes.
 - **No swap.** Both containers have `memswap_limit` equal to their memory limit. A container that
   runs out of memory is killed and `restart: unless-stopped` starts it again; with swap it would
   page for days instead and answer nothing.
+- **The guard's health includes upstream.** The guard's `/healthz` sends upstream an MCP
+  `initialize` and answers 200 only if upstream returns a result within 3 seconds. So
+  `hl-email-mcp` turns `unhealthy` after about 90 seconds of upstream not answering, and any
+  monitor of the guard sees the outage too.
 - Docker does not restart a container only because its healthcheck fails. If
   `hl-email-mcp-upstream` shows `unhealthy`, restart it by hand and read its logs.
 
