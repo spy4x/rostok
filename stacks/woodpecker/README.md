@@ -85,6 +85,23 @@ repository.
 Unset or empty, the route matches no connection, so gRPC stays reachable only by the agent in this
 stack.
 
+## Security
+
+The agent mounts `/var/run/docker.sock` read-write, because it creates a container for every step
+and a volume and a network for every workflow. Whoever controls the agent process controls the
+host's Docker, which is root on the host. Making the mount `:ro` changes nothing (a read-only socket
+still accepts every API call), and a socket proxy would have to allow the same calls the agent
+needs.
+
+A pipeline cannot reach the socket on its own: mounting it or any host path into a step needs
+`volumes` or `privileged`, which Woodpecker refuses unless an admin ticks the repository's "volumes"
+or "security" trust setting. The exception is a plugin image listed in the server's
+`WOODPECKER_PLUGINS_PRIVILEGED`, which this stack leaves empty. So:
+
+- Keep every repository untrusted, above all one that builds pull requests from forks.
+- Run the agent on a host that holds nothing else of value, or move builds to another machine with
+  the [`ci-agent`](../ci-agent/README.md) stack.
+
 ## Agent id
 
 `${VOLUMES_PATH}/woodpecker-agent/config/agent.conf` keeps the id the server gave the agent, so a
