@@ -28,7 +28,7 @@ export default {
   variables: [
     {
       key: "SOLIDTIME_IMAGE_TAG",
-      default: "latest",
+      default: "0.23.0",
       required: false,
     },
     {
