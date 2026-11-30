@@ -8,7 +8,7 @@ networks:
 services:
   quantum-filebrowser:
     container_name: hl-quantum-filebrowser
-    image: ghcr.io/gtsteffaniak/filebrowser:${QUANTUM_FILEBROWSER_IMAGE_TAG:-stable}
+    image: ghcr.io/gtsteffaniak/filebrowser:${QUANTUM_FILEBROWSER_IMAGE_TAG:-2.1.0-stable}
     healthcheck:
       test: ["CMD", "curl", "-fs", "http://localhost:80/health"]
       interval: 30s

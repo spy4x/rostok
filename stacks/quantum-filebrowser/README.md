@@ -33,8 +33,12 @@ only the admin creates accounts. Share links stay available to users with the sh
 | ------------------------------------ | ------------------------ | ----------------------------------------------- |
 | `QUANTUM_FILEBROWSER_DOMAIN`         | `files.${DOMAIN}`        | Host name Traefik routes to the app             |
 | `QUANTUM_FILEBROWSER_ADMIN_PASSWORD` | generated, 32 characters | Password of the `admin` user (secret)           |
-| `QUANTUM_FILEBROWSER_IMAGE_TAG`      | `stable`                 | Image tag of `ghcr.io/gtsteffaniak/filebrowser` |
+| `QUANTUM_FILEBROWSER_IMAGE_TAG`      | `2.1.0-stable`           | Image tag of `ghcr.io/gtsteffaniak/filebrowser` |
 | `PATH_MEDIA` … `PATH_OTHER`          | `${VOLUMES_PATH}/<name>` | Host folders mounted under `/srv/<name>`        |
+
+The image is pinned to a stable release, so an upgrade arrives only when you change the tag:
+`rostok images outdated` shows newer `-stable` releases. Read the release notes first, since a new
+release can rename keys in `config.yaml`.
 
 The `PATH_*` keys are server-level and shared by name with the filebrowser and jellyfin stacks:
 one value per key in the server's `.env`.
