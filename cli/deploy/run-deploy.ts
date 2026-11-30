@@ -90,7 +90,7 @@ import { checkDockerGroup, checkRemotePathsNotNested, needsRemoteSudo } from "./
 import { CONFIG_HASH_FILE, configHashCompose } from "./config-hash.ts"
 import { CPU_CAP_FILE, cpuCapCompose, HOST_CPUS_SCRIPT, parseHostCpus } from "./cpu-cap.ts"
 import { type ResolvedStackFiles, resolveStackFiles } from "./stack-files.ts"
-import { validateStackConfigs } from "./validate-stack-config.ts"
+import { parseServerConfig, validateStackConfigs } from "./validate-stack-config.ts"
 import { type HookContext, runHook } from "./hooks.ts"
 import {
   assertNoKeepOwnerParent,
@@ -264,8 +264,9 @@ export async function runDeploy(
   const configPath = join(serverDir, "config.json")
   let config: { stacks?: StackConfig[] } = {}
   let configFileFound = true
+  let configText: string | undefined
   try {
-    config = JSON.parse(await Deno.readTextFile(configPath))
+    configText = await Deno.readTextFile(configPath)
   } catch (err) {
     if (err instanceof Deno.errors.NotFound) {
       configFileFound = false
@@ -277,6 +278,7 @@ export async function runDeploy(
       throw err
     }
   }
+  if (configText !== undefined) config = parseServerConfig(configText, configPath, cwd)
   // Every stack's name/deployAs, validated before anything is built (a
   // newline in either could otherwise break out of a `#` comment line in
   // the generated deploy script — see validate-stack-config.ts).
