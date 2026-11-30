@@ -42,18 +42,35 @@ const REQUIRED: [string, string, keyof Service, string[]][] = [
   ["pangolin", "pangolin", "extra_hosts", ["telemetry.fossorial.io:0.0.0.0"]],
 ]
 
+/**
+ * Compose accepts `environment` and `extra_hosts` as a list or a mapping; a mapping is compared in
+ * its list form: `KEY=value` and `host:ip`.
+ */
+function normalise(found: Service): Service {
+  const forms: [keyof Service, string][] = [["environment", "="], ["extra_hosts", ":"]]
+  for (const [key, sep] of forms) {
+    const value: unknown = found[key]
+    if (value && !Array.isArray(value)) {
+      found[key] = Object.entries(value).map(([k, v]) => `${k}${sep}${v}`)
+    }
+  }
+  return found
+}
+
 async function service(stack: string, name: string): Promise<Service> {
   const text = await Deno.readTextFile(new URL(`./${stack}/compose.yml`, import.meta.url))
   const compose = parse(text) as { services: Record<string, Service> }
   const found = compose.services[name]
   assert(found, `${stack}: no service ${name}`)
-  // An `environment` mapping (`KEY: value`) is compared in its list form, `KEY=value`.
-  const env: unknown = found.environment
-  if (env && !Array.isArray(env)) {
-    found.environment = Object.entries(env).map(([k, v]) => `${k}=${v}`)
-  }
-  return found
+  return normalise(found)
 }
+
+Deno.test("a mapping-form extra_hosts block counts as its list form", () => {
+  const compose = parse("services:\n  app:\n    extra_hosts:\n      sentry.io: 0.0.0.0\n") as {
+    services: Record<string, Service>
+  }
+  assertEquals(normalise(compose.services.app).extra_hosts, ["sentry.io:0.0.0.0"])
+})
 
 for (const [stack, name, key, entries] of REQUIRED) {
   Deno.test(`${stack}: ${name} keeps its ${key} telemetry settings`, async () => {
