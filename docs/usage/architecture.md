@@ -142,6 +142,9 @@ files; `.env` files stay on disk.
        `rostok.config-hash` label (in stacks/<stack>/rostok.config-hash.yml),
        a hash of that content and the .env values it reads, so `up -d`
        recreates exactly the services whose config changed
+   └─▶ Lowers each `cpus` cap above the server's CPU count (Docker's
+       own count) to that count, in stacks/<stack>/rostok.cpu-cap.yml,
+       since Docker refuses a cap the server cannot give
    └─▶ On a full deploy, stops and removes the stacks config.json no
        longer lists
    └─▶ rsyncs the files and every stack to the remote host

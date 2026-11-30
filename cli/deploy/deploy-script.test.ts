@@ -976,6 +976,16 @@ Deno.test("generateDeployScript adds the inline-config hash file before the serv
   assert(hash < script.indexOf("[ -f '/apps/compose-override/victoria-metrics.yml' ]"))
 })
 
+Deno.test("generateDeployScript adds the cpu-cap file after the server override (#584)", () => {
+  const script = generateDeployScript([{ name: "piped" }], "/apps", new Set())
+  const cap = script.indexOf(
+    `[ -f '/apps/stacks/piped/rostok.cpu-cap.yml' ] && set -- "$@" -f 'stacks/piped/rostok.cpu-cap.yml'`,
+  )
+  assert(cap > 0, "the cpu-cap file is not added to the compose files")
+  assert(cap > script.indexOf("[ -f '/apps/compose-override/piped.yml' ]"))
+  assert(cap < script.indexOf(" up -d "), "the cpu-cap file comes after up")
+})
+
 Deno.test("generateDeployScript single-quotes PATH_APPS in every cd", () => {
   // PATH_APPS comes from the server .env — every remote command built
   // from it must quote it. Single, not double: double quotes still let
