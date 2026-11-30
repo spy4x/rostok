@@ -158,8 +158,8 @@ export interface Offer {
 }
 
 /**
- * Catalog stacks cap some services at 2 CPUs, and Docker refuses a cap above the host's count, so
- * the deploy fails on a 1-core server (#584). Test on the size users run.
+ * A 1-core server failed the deploy on 2-CPU caps until the deploy lowered caps to the server's
+ * count (#584). Lower this to 1 once a run on a 1-core type passes. Test on the size users run.
  */
 const MIN_CORES = 2
 

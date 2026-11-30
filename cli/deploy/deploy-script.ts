@@ -8,6 +8,7 @@
 
 import { normalizeRemotePath } from "../server-keys.ts"
 import { CONFIG_HASH_FILE } from "./config-hash.ts"
+import { CPU_CAP_FILE } from "./cpu-cap.ts"
 import { runRemoteShell, shQuote, stripControlChars } from "./exec.ts"
 
 export interface StackConfig {
@@ -263,6 +264,11 @@ set -- -f ${shQuote(`stacks/${stackName}/compose.yml`)}
     }
 [ -f ${shQuote(`${pathApps}/compose-override/${stackName}.yml`)} ] && set -- "\$@" -f ${
       shQuote(`compose-override/${stackName}.yml`)
+    }
+# The cpus caps lowered to this server's CPU count (cpu-cap.ts, #584), last,
+# so it lowers a cap the per-server override sets too.
+[ -f ${shQuote(`${pathApps}/stacks/${stackName}/${CPU_CAP_FILE}`)} ] && set -- "\$@" -f ${
+      shQuote(`stacks/${stackName}/${CPU_CAP_FILE}`)
     }
 # Belt-and-braces: drop any existing container with one of the stack's
 # container_names that doesn't belong to the current compose project. Happens

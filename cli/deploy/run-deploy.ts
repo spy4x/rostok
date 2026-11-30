@@ -88,6 +88,7 @@ import {
 import { checkLocalDeployPaths, checkLocalDockerEndpoint } from "./local-server.ts"
 import { checkDockerGroup, checkRemotePathsNotNested, needsRemoteSudo } from "./docker-preflight.ts"
 import { CONFIG_HASH_FILE, configHashCompose } from "./config-hash.ts"
+import { CPU_CAP_FILE, cpuCapCompose, HOST_CPUS_SCRIPT, parseHostCpus } from "./cpu-cap.ts"
 import { type ResolvedStackFiles, resolveStackFiles } from "./stack-files.ts"
 import { validateStackConfigs } from "./validate-stack-config.ts"
 import { type HookContext, runHook } from "./hooks.ts"
@@ -569,6 +570,16 @@ export async function runDeploy(
       ...entriesToRecord(await readEnvFile(stagedRootEnvPath)),
       ...entriesToRecord(await readEnvFile(stagedEnvPath)),
     }
+    // #584: Docker refuses a cpus cap above the server's CPU count, so ask
+    // the server's own Docker for it, never this machine.
+    const hostCpusResult = await io.runRemoteShell(SSH_ADDRESS, HOST_CPUS_SCRIPT)
+    const hostCpus = hostCpusResult.success ? parseHostCpus(hostCpusResult.output) : undefined
+    if (hostCpus === undefined) {
+      console.error(
+        `⚠️  Could not read the CPU count of ${SSH_ADDRESS}; cpus caps are deployed as written, ` +
+          `and Docker refuses any cap above the server's CPU count.`,
+      )
+    }
     for (const stackConfig of stacks) {
       const stackDir = join(stagingDir, "stacks", stackConfig.name)
       const texts = await Promise.all([
@@ -583,6 +594,10 @@ export async function runDeploy(
         (path) => readFileIfExists(join(stackDir, path)),
       )
       if (hashCompose) await Deno.writeTextFile(join(stackDir, CONFIG_HASH_FILE), hashCompose)
+      const capCompose = hostCpus === undefined
+        ? undefined
+        : cpuCapCompose(texts, stagedEnv, hostCpus)
+      if (capCompose) await Deno.writeTextFile(join(stackDir, CPU_CAP_FILE), capCompose)
     }
 
     console.log(`Syncing files to ${SSH_ADDRESS}:${PATH_APPS}...`)

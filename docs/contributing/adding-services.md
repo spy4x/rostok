@@ -84,7 +84,9 @@ networks:
   `stacks/traefik/frame-deny.test.ts` fails on a router that has neither it nor
   `security-headers@file`.
 - **Resource limits** — set `cpus` and `memory` so a misbehaving
-  container can't starve the host.
+  container can't starve the host. A `cpus` cap above the server's CPU
+  count is lowered to that count at deploy, so a cap of `"2"` still
+  deploys to a 1-CPU server.
 - **Single-service stack** — if the stack has only one container, alias
   `default` to `proxy` to avoid wasting a Docker subnet:
   ```yaml

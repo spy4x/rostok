@@ -17,6 +17,7 @@ import {
   STAGING_CLEANUP_SIGNALS,
 } from "./run-deploy.ts"
 import type { CommandResult } from "./exec.ts"
+import { HOST_CPUS_SCRIPT } from "./cpu-cap.ts"
 import { UserError } from "../errors.ts"
 
 // #233 review: an earlier version of this file faked `ssh`/`rsync` as
@@ -50,6 +51,8 @@ interface FakeRemote {
   /** The needsSudo value runDeploy handed to checkRemotePathsNotNested. */
   pathsCheckSudo?: boolean
   failDeployStack?: string
+  /** What the remote Docker prints as its CPU count (default "8"). */
+  hostCpus?: string
 }
 
 /**
@@ -145,6 +148,10 @@ function makeFakeIO(remote: FakeRemote): RunDeployIO {
           false
         )
         return ok(exists ? `${"a".repeat(64)}  ${shaMatch[1]}` : "")
+      }
+      if (script === HOST_CPUS_SCRIPT) {
+        remote.calls.push("host-cpus")
+        return ok(`${remote.hostCpus ?? "8"}\n`)
       }
       if (script.includes("docker network inspect proxy")) {
         remote.calls.push("network")
@@ -776,6 +783,34 @@ Deno.test("runDeploy: ships a config-hash file that changes with a bind-mounted 
     assertStringIncludes(first, `"rostok.config-hash"`)
     assertEquals(await deploy(`password = "a"`), first)
     assertNotEquals(await deploy(`password = "b"`), first)
+  } finally {
+    await teardownRunDeployFixture(f)
+  }
+})
+
+Deno.test("runDeploy: ships a cpu-cap file lowering caps to the server's CPU count (#584)", async () => {
+  const f = await setupRunDeployFixture()
+  try {
+    await writeRunDeployServer(f.projectDir, ["alpha"])
+    const stackDir = join(f.projectDir, "stacks", "alpha")
+    await Deno.mkdir(stackDir, { recursive: true })
+    await Deno.writeTextFile(
+      join(stackDir, "compose.yml"),
+      `services:\n  app:\n    image: busybox\n    deploy:\n      resources:\n` +
+        `        limits:\n          cpus: "2"\n`,
+    )
+    const shipped = join(f.remote.root, "srv", "apps", "stacks", "alpha", "rostok.cpu-cap.yml")
+
+    f.remote.hostCpus = "1"
+    await runDeploy({ cwd: f.projectDir, server: "test" }, f.io)
+    assertEquals(JSON.parse(await Deno.readTextFile(shipped)), {
+      services: { app: { deploy: { resources: { limits: { cpus: "1" } } } } },
+    })
+    // On a server with CPUs to spare the cap stays as written, and the
+    // file from the smaller server is gone.
+    f.remote.hostCpus = "2"
+    await runDeploy({ cwd: f.projectDir, server: "test" }, f.io)
+    await assertRejects(() => Deno.readTextFile(shipped), Deno.errors.NotFound)
   } finally {
     await teardownRunDeployFixture(f)
   }
