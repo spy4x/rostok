@@ -252,7 +252,8 @@ that, all keyed by paths relative to `VOLUMES_PATH`:
   that runs as a fixed user and cannot set the owner itself (Healthchecks,
   `{ "healthchecks": "999:999" }`). A folder deploy creates is chowned
   (not recursively) to that owner; an existing one is treated like a
-  `keepOwner` folder and keeps its owner.
+  `keepOwner` folder and keeps its owner. Two stacks that give one folder
+  different owners are refused before deploy changes anything (#522).
 
 ### Validation library
 
