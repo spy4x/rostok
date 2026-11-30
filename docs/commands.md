@@ -66,6 +66,7 @@ when the output is not a terminal, when `CI` is set, and with
 | `rostok`                                     | Onboarding wizard: init + server create + stack add                              |
 | `rostok server create [<name>]`              | Create a server (one of the wizard steps, standalone)                            |
 | `rostok stack add <name> --server=<name>`    | Add a stack to a server from the bundled catalog                                 |
+| `rostok stack remove <name> --server=<name>` | Remove a stack from a server. Refuses while another stack requires it, unless `--force`; `--drop-env` also drops its `.env` values |
 | `rostok stack list [--tree] [--format json]` | Browse the catalog. `--tree` indents under category, `--format json` for scripts |
 | `rostok deploy <server> [stack]`             | Deploy — rsyncs the server's files and runs `docker compose` over SSH, or locally for `SSH_ADDRESS=local` |
 | `rostok images outdated [server]`           | List each pinned image next to the newest version the registry has               |

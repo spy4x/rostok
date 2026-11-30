@@ -62,6 +62,9 @@ const EXACT_REFS = [
   "${VOLUMES_PATH}",
 ] as const
 
+/** The allowed references, for error messages: the exact list plus the `PATH_` prefix. */
+export const ALLOWED_REFERENCES = [...EXACT_REFS, "${PATH_<NAME>}"].join(", ")
+
 /**
  * Resolve `${KEY}` references in a string default. Looks each key up in
  * the server context; unknowns pass through unchanged so compose can

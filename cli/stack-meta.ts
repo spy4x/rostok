@@ -10,7 +10,7 @@
 // (see cli/arktype-type.ts).
 
 import { ArkErrors, type } from "arktype"
-import { unsupportedReferences } from "./defaults.ts"
+import { ALLOWED_REFERENCES, unsupportedReferences } from "./defaults.ts"
 
 /**
  * One environment variable a stack declares in its `+meta.ts`. The wizard
@@ -23,7 +23,8 @@ export interface VariableSpec {
   question?: string
   /**
    * Default value. Two forms:
-   * - string: stored verbatim, with `${SERVER_NAME}` substituted at resolution.
+   * - string: stored verbatim, with its allowed `${...}` references (`ALLOWED_REFERENCES`)
+   *   substituted at resolution.
    * - () => string | undefined: called lazily; undefined falls through to prompt/skip.
    */
   default?: string | (() => string | undefined)
@@ -162,7 +163,7 @@ export function validateStackMeta(input: unknown): StackMeta {
     throw new Error(`Invalid +meta.ts: ${summarizeArkErrors(result)}`)
   }
   // Secondary pass: reject unsupported `${...}` references in string defaults.
-  // Per docs/v1-cli.md §4 only `${SERVER_NAME}` is allowed in v1.
+  // The allow-list lives in defaults.ts (`EXACT_REFS` and the `PATH_` prefix).
   for (const v of result.variables) {
     if (typeof v.default === "string") {
       const bad = unsupportedReferences(v.default)
@@ -170,7 +171,7 @@ export function validateStackMeta(input: unknown): StackMeta {
         throw new Error(
           `Invalid +meta.ts: variable "${v.key}" uses unsupported reference(s): ${
             bad.join(", ")
-          }. only \${SERVER_NAME} is allowed in v1.`,
+          }. Allowed: ${ALLOWED_REFERENCES}.`,
         )
       }
     }
