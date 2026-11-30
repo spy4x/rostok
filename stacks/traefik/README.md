@@ -88,8 +88,13 @@ labels:
 services and middlewares without touching the catalog: put `.yml` or `.yaml` files in the
 project's `servers/<server>/configs/traefik/dynamic/`. On every deploy `before.deploy.ts` copies
 them next to `00-base.yml`, and Traefik's file provider loads the whole folder. Other file types,
-folders and symlinks are skipped. A file named like a catalog file (`00-base.yml`) replaces it,
-so pick another name unless that is what you want.
+folders and symlinks are skipped. A file named like a catalog file (`00-base.yml`,
+`authelia.yml`) replaces it, so pick another name unless that is what you want.
+
+`dynamic/authelia.yml` holds the `authelia` forward-auth middleware that routers name as
+`authelia@file` (see the authelia stack's README). When a server file of yours already defines a
+middleware named `authelia`, the deploy leaves the catalog's file out, so Traefik never sees the
+name twice and yours stays in use.
 
 For example, `servers/home/configs/traefik/dynamic/10-cors.yml`:
 

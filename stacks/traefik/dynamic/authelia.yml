@@ -1,0 +1,21 @@
+http:
+  middlewares:
+    # authelia — sign-in through the authelia stack (spy4x/rostok#557). A router opts in by naming
+    # `authelia@file`. Traefik asks hl-authelia whether the visitor may pass on every request. On a
+    # server without the authelia stack the name does not resolve, so Traefik answers 500 and never
+    # passes the request on: the app stays closed.
+    #
+    # Keep authResponseHeaders. Traefik then replaces these four headers with Authelia's answer;
+    # without the list, a Remote-User header sent by the client reaches the app unchanged, and an
+    # app that trusts it takes the visitor for someone else.
+    #
+    # A server file of its own that defines `authelia` replaces this file at deploy
+    # (before.deploy.ts), so the two never conflict.
+    authelia:
+      forwardAuth:
+        address: http://hl-authelia:9091/api/authz/forward-auth
+        authResponseHeaders:
+          - Remote-User
+          - Remote-Groups
+          - Remote-Email
+          - Remote-Name

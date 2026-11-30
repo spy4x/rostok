@@ -130,7 +130,16 @@ A router asks Authelia by naming the middleware:
 - "traefik.http.routers.hl-myservice.middlewares=authelia@file"
 ```
 
-The stack does not define that middleware. Add it to a Traefik dynamic file of the server:
+The traefik stack ships that middleware (`stacks/traefik/dynamic/authelia.yml`), so nothing else
+is needed. On a server without this stack, a router that names it answers 500 and never reaches
+the service.
+
+If a server file in `servers/<server>/configs/traefik/dynamic/` already defines a middleware named
+`authelia`, the traefik stack's deploy leaves its own file out and yours stays in use. You can
+delete yours once it matches the shipped one.
+
+Only if you run your own Traefik instead of the traefik stack, add the middleware to one of its
+dynamic files:
 
 ```yaml
 http:

@@ -50,9 +50,9 @@ An open Piped is a free YouTube proxy for anyone who finds the host: in November
 fetched thousands of videos through one, YouTube flagged the server's address, and every other
 YouTube client on that server then failed with "Sign in to confirm you're not a bot".
 
-The stack therefore needs the `authelia` stack and its middleware in a Traefik dynamic file (see
-"Protecting a service" in [the authelia README](../authelia/README.md)). Without the middleware
-Traefik drops the routers and the hosts answer 404, so the stack fails closed.
+The stack therefore needs the `authelia` stack on the same server; the traefik stack ships the
+middleware (see "Protecting a service" in [the authelia README](../authelia/README.md)). Without
+Authelia the hosts answer 500, so the stack fails closed.
 
 The browser loads the frontend after the sign-in, but Piped's frontend calls the API and proxy
 hosts from the browser without cookies, so Authelia turns those calls away and videos do not

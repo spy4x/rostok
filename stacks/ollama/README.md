@@ -29,8 +29,7 @@ block from `compose.yml`.
 ## Access
 
 API: `https://<OLLAMA_DOMAIN>`, protected by Authelia SSO. The router uses the `authelia@file`
-middleware, so it answers 404 until the authelia stack (or your own file-provider middleware named
-`authelia`) is deployed.
+middleware, which the traefik stack ships; it answers 500 until the authelia stack is deployed.
 
 ## Usage
 
