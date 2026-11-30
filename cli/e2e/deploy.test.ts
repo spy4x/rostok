@@ -1772,9 +1772,12 @@ Deno.test("e2e: SIGINT during a ~1,500-file stage leaves no staging directory be
 
     // Send the signal the instant `stacks/` shows up in the staging
     // dir — as early as possible in the file-copy loop, to give the
-    // race the widest possible window.
+    // race the widest possible window. The deadline is wall time, not a
+    // count of 1ms polls: 2,000 of them gave a loaded host only a few
+    // seconds to start deno and reach staging (#473).
     let stagingDirName: string | undefined
-    for (let i = 0; i < 2000 && !stagingDirName; i++) {
+    const deadline = Date.now() + 30_000
+    while (Date.now() < deadline && !stagingDirName) {
       for await (const entry of Deno.readDir(tmpRoot)) {
         if (!entry.name.startsWith("rostok-deploy-")) continue
         const hasStacksDir = await Deno.stat(join(tmpRoot, entry.name, "stacks"))

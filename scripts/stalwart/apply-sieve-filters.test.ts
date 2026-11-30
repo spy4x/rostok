@@ -51,8 +51,11 @@ class JmapStore {
     this.mailboxes.push({ id: "a", name: "Inbox", parentId: null, role: "inbox" })
   }
 
+  /** Ids made so far. A counter, so no two ids repeat (#473: a random suffix sometimes did). */
+  private idCount = 0
+
   private nextId(prefix: string): string {
-    return `${prefix}-${this.calls.length}-${Math.floor(Math.random() * 1000)}`
+    return `${prefix}-${++this.idCount}`
   }
 
   private findMailbox(name: string): Mailbox | undefined {
