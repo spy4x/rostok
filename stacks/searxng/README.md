@@ -7,6 +7,20 @@ Privacy-respecting metasearch engine. Aggregates results from multiple search en
 - Web UI: `https://${SEARXNG_DOMAIN}`
 - JSON API: `http://searxng:8080/search?format=json` (internal, for OpenWebUI)
 
+## Authelia sign-in
+
+The router uses the Traefik middleware `authelia@file` by default. An open SearXNG lets anyone who
+finds the host search through your server, and the search engines it asks then rate-limit or flag
+your server's address for everyone on it.
+
+The stack therefore needs the `authelia` stack and its middleware in a Traefik dynamic file (see
+"Protecting a service" in [the authelia README](../authelia/README.md)). Without the middleware
+Traefik drops the router and the host answers 404, so the stack fails closed. OpenWebUI is not
+affected: it calls `http://searxng:8080` directly, not through Traefik.
+
+To make an instance public on purpose, set `SEARXNG_MIDDLEWARES=frame-deny@file,robots-deny@file`
+in the server's `.env` and deploy.
+
 ## Integration with OpenWebUI
 
 OpenWebUI searches via SearXNG internally. Set in OpenWebUI env:
@@ -28,12 +42,13 @@ Generated from `searxng-settings.yml` template during deployment.
 
 ## Variables
 
-Declared in `+meta.ts`; `rostok stack add searxng` writes them to the server's `.env`. Requires the `traefik` stack. Served at `${SEARXNG_DOMAIN}`.
+Declared in `+meta.ts`; `rostok stack add searxng` writes them to the server's `.env`. Requires the `traefik` stack, and Authelia for the middleware on the router. Served at `${SEARXNG_DOMAIN}`.
 
-| Key                  | Default            | Meaning                                           |
-| -------------------- | ------------------ | ------------------------------------------------- |
-| `SEARXNG_DOMAIN`     | `search.${DOMAIN}` | Public host of the search page                    |
-| `SEARXNG_SECRET_KEY` | generated, secret  | Written into `settings.yml` by `before.deploy.ts` |
+| Key                   | Default                                          | Meaning                                           |
+| --------------------- | ------------------------------------------------ | ------------------------------------------------- |
+| `SEARXNG_DOMAIN`      | `search.${DOMAIN}`                               | Public host of the search page                    |
+| `SEARXNG_MIDDLEWARES` | `frame-deny@file,authelia@file,robots-deny@file` | Router middlewares                                |
+| `SEARXNG_SECRET_KEY`  | generated, secret                                | Written into `settings.yml` by `before.deploy.ts` |
 
 ## Image tags
 

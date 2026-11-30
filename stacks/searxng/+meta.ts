@@ -1,9 +1,12 @@
 // Stack metadata for `searxng`.
 //
 // Meta search engine at `search.${DOMAIN}` behind Traefik. `before.deploy.ts` renders
-// `settings.yml` from `searxng-settings.yml` with the secret key below.
+// `settings.yml` from `searxng-settings.yml` with the secret key below. The router sits behind
+// the `authelia@file` middleware by default (#608), so strangers cannot search through the server.
 //
 // Variable shape:
+//   - SEARXNG_MIDDLEWARES: the router's Traefik middlewares; a list without `authelia@file`
+//     makes the instance public on purpose.
 //   - SEARXNG_SECRET_KEY: secret, generated at `stack add`.
 //
 // Server-level vars (DOMAIN, VOLUMES_PATH, PATH_APPS) intentionally NOT declared here.
@@ -34,6 +37,11 @@ export default {
       question: "Public domain for SearXNG?",
       default: "search.${DOMAIN}",
       required: true,
+    },
+    {
+      key: "SEARXNG_MIDDLEWARES",
+      default: "frame-deny@file,authelia@file,robots-deny@file",
+      required: false,
     },
     {
       key: "SEARXNG_SECRET_KEY",
