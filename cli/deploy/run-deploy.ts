@@ -952,6 +952,17 @@ async function pathExists(path: string): Promise<boolean> {
   }
 }
 
+/**
+ * Create a directory inside the staging dir, and its parents. Synchronous on purpose
+ * (spy4x/rostok#473): an async recursive `Deno.mkdir` runs on a worker thread, so one already
+ * started when a signal arrives can finish after `handleStagingSignal` removed the staging dir
+ * and create it again, leaving it behind. A synchronous call is never in flight while the handler
+ * runs, and a file write without `recursive` cannot recreate a removed parent.
+ */
+function mkdirStagedSync(path: string): void {
+  Deno.mkdirSync(path, { recursive: true })
+}
+
 async function copyIfExists(src: string, dest: string): Promise<void> {
   let info: Deno.FileInfo
   try {
@@ -963,13 +974,13 @@ async function copyIfExists(src: string, dest: string): Promise<void> {
   if (info.isDirectory) {
     await copyDirRecursive(src, dest)
   } else if (info.isFile) {
-    await Deno.mkdir(dirname(dest), { recursive: true })
+    mkdirStagedSync(dirname(dest))
     await Deno.copyFile(src, dest)
   }
 }
 
 async function copyDirRecursive(src: string, dest: string): Promise<void> {
-  await Deno.mkdir(dest, { recursive: true })
+  mkdirStagedSync(dest)
   for await (const entry of Deno.readDir(src)) {
     const s = join(src, entry.name)
     const d = join(dest, entry.name)
@@ -980,7 +991,7 @@ async function copyDirRecursive(src: string, dest: string): Promise<void> {
 
 /** Fetch `url` (file:// or https://) and write its bytes to `destPath`, creating parent dirs. */
 async function fetchToFile(url: string, destPath: string): Promise<void> {
-  await Deno.mkdir(dirname(destPath), { recursive: true })
+  mkdirStagedSync(dirname(destPath))
   const resp = await fetch(url)
   if (!resp.ok) {
     throw new Error(`failed to fetch ${url}: HTTP ${resp.status}`)
