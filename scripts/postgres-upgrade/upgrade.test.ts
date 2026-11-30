@@ -38,7 +38,8 @@ const GUARD = `[ -z "$FAKE_BIN_DEPTH" ] || exit 99; export FAKE_BIN_DEPTH=1`
 /**
  * A fake `docker` for an old `hl-gitea-db` on `$FAKE_OLD` that runs Postgres 16. It logs each
  * call to `$FAKE_LOG`; `run` makes the new cluster's folder in `$FAKE_NEW`. `FAKE_RESTORE=error`
- * makes the restore report an error; `FAKE_SIGNAL=run` sends TERM to the script from `run`.
+ * makes the restore report an error, `FAKE_DUMP=short` cuts the dump short; `FAKE_SIGNAL=run`
+ * sends TERM to the script from `run`.
  */
 const FAKE_DOCKER = `printf '%s\\n' "$*" >>"$FAKE_LOG"
 case "$1" in
@@ -54,7 +55,8 @@ ps) echo fedcba987654 ;;
 exec)
   case "$*" in
   *server_version_num*) echo 160009 ;;
-  *pg_dumpall*) printf -- '-- dump\\n-- PostgreSQL database cluster dump complete\\n' ;;
+  *pg_dumpall*) echo "-- dump"; [ "$FAKE_DUMP" = short ] ||
+    echo "-- PostgreSQL database cluster dump complete" ;;
   *ON_ERROR_STOP*) cat >/dev/null; echo "public.t 3" ;;
   *"-d postgres"*) cat >/dev/null; [ "$FAKE_RESTORE" != error ] || echo "ERROR: boom" ;;
   esac ;;
@@ -73,6 +75,14 @@ const FAKE_MV =
 [ "$1" = "$FAKE_OLD" ] && [ "$FAKE_KILL" = after ] && kill -KILL "$PPID"
 exit "$code"`
 
+/**
+ * A fake `rm` that runs the real one by absolute path and, with `FAKE_SIGNAL=rm`, sends TERM to
+ * the script right after it removes the marker.
+ */
+const FAKE_RM = `/bin/rm "$@"; code=$?
+case "$*" in *.upgrade-incomplete) [ "$FAKE_SIGNAL" != rm ] || kill -TERM "$PPID" ;; esac
+exit "$code"`
+
 interface Run {
   code: number
   signal: Deno.Signal | null
@@ -85,7 +95,7 @@ interface Run {
 async function upgrade(root: string, env: Record<string, string> = {}): Promise<Run> {
   const bin = `${root}/fake-bin`
   await Deno.mkdir(bin, { recursive: true })
-  for (const [name, body] of [["docker", FAKE_DOCKER], ["mv", FAKE_MV]]) {
+  for (const [name, body] of [["docker", FAKE_DOCKER], ["mv", FAKE_MV], ["rm", FAKE_RM]]) {
     await Deno.writeTextFile(`${bin}/${name}`, `#!/bin/sh\n${GUARD}\n${body}\n`, { mode: 0o755 })
   }
   const log = `${root}/docker.log`
@@ -179,6 +189,33 @@ Deno.test("upgrade.sh: a TERM signal mid-upgrade rolls back", async () => {
     assertEquals(run.code, 1, run.all)
     assertStringIncludes(run.all, "Putting the old version back")
     await assertRolledBack(root, run)
+  })
+})
+
+Deno.test("upgrade.sh: a TERM after the marker is removed keeps the upgrade, never db beside it", async () => {
+  await withOldData(async (root) => {
+    const run = await upgrade(root, { FAKE_SIGNAL: "rm" })
+    const left = await names(`${root}/gitea`)
+    assertEquals(left.includes("db"), false, `${left} ${run.all}`)
+    assertEquals(await names(`${root}/gitea/postgres`), ["18"])
+    assertEquals(await guard(root), 0)
+  })
+})
+
+Deno.test("upgrade.sh: a rollback before the marker leaves the new folder as it was", async () => {
+  await withOldData(async (root) => {
+    // An empty `postgres` folder is allowed before a run; one made by the user stays.
+    await Deno.mkdir(`${root}/gitea/postgres`)
+    const run = await upgrade(root, { FAKE_DUMP: "short" })
+    assertEquals(run.code, 1, run.all)
+    assertStringIncludes(run.all, "is incomplete")
+    assertEquals(
+      (await names(`${root}/gitea`)).filter((n) => n.startsWith("db") || n.startsWith("postgres")),
+      ["db", "postgres"],
+      run.all,
+    )
+    assertEquals(await names(`${root}/gitea/postgres`), [])
+    assertStringIncludes(run.log, "start hl-gitea-db")
   })
 })
 

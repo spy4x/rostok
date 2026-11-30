@@ -176,7 +176,9 @@ say "row counts match in $(printf '%s\n' "$before" | grep -c .) tables"
 
 docker stop "$tmp" >/dev/null
 docker rm "$tmp" >/dev/null
-rm -f -- "$marker"
+# done_ok first: a signal after the marker is gone must not roll back, or `db` would come back
+# next to the full new folder with no marker, and the guard would let Postgres 18 start on it.
 done_ok=true
+rm -f -- "$marker"
 say "done. Postgres 18 data is in $new; the app stays stopped until you run rostok deploy."
 say "keep $kept and $dump until the app shows your data; then delete them."
