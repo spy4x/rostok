@@ -451,9 +451,32 @@ for (const shell of SHELLS) {
         // As non-root, the second look goes through sudo: the user may
         // not be allowed into a folder on the way.
         assertEquals(result.sudoCalls, needsSudo ? [`sh -c <script> sh ${acme}`] : [])
+        assertEquals(result.stderr.includes("not readable without sudo"), false, result.stderr)
         assertEquals(await exists(`${root}/traefik`), false, "the check created something")
         assertEquals(await exists(`${root}/app`), false, "the check created something")
       }
+    } finally {
+      await Deno.remove(root, { recursive: true })
+    }
+  })
+
+  Deno.test(`generateFileMountCheckScript (${shell}): a refused sudo names the missing file mount`, async () => {
+    const root = await tempRoot("rostok-filecheck-nosudo-")
+    try {
+      const acme = `${root}/traefik/letsencrypt/acme.json`
+      const script = generateFileMountCheckScript({
+        volumePaths: [acme],
+        fileMounts: [acme],
+        needsSudo: true,
+      })
+      // Real `sudo -n` exits 1 when it needs a password.
+      const result = await runScript(script, shell, 1)
+      assertEquals(result.success, false)
+      assertStringIncludes(
+        result.stderr,
+        `rostok: file mount ${acme} is missing or not readable without sudo, and sudo -n failed (exit 1)`,
+      )
+      assertEquals(result.sudoCalls, [`sh -c <script> sh ${acme}`])
     } finally {
       await Deno.remove(root, { recursive: true })
     }
