@@ -247,6 +247,8 @@
       "!stacks/traggo/compose.yml",
       "!stacks/solidtime/+meta.ts",
       "!stacks/solidtime/compose.yml",
+      "!stacks/postgres/+meta.ts",
+      "!stacks/postgres/compose.yml",
       "!stacks/docker-registry/+meta.ts",
       "!stacks/docker-registry/compose.yml",
       "!stacks/docker-registry/before.deploy.ts",

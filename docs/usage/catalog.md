@@ -113,6 +113,7 @@ monitoring stacks work together: [monitoring](monitoring.md).
 - [syncthing](../../stacks/syncthing/README.md) — file sync between
   machines
 - [wireguard](../../stacks/wireguard/README.md) — VPN
+- [postgres](../../stacks/postgres/README.md) — PostgreSQL database for a project, with backups
 - [xray](../../stacks/xray/README.md) — VPN that passes censors
   which block plain VPNs (VLESS + Reality)
 
