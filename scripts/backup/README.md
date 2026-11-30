@@ -162,7 +162,11 @@ export default backupConfig
 - `name` - Backup name (used for repository naming)
 - `sourcePaths` - Paths to backup (use "default" for `${PATH_APPS}/.volumes/${name}`)
 - `pathsToChangeOwnership` - Paths to change ownership before backup (optional)
-- `containers.stop` - Docker containers to stop during backup (use "default" for `[name]`)
+- `containers.stop` - Docker containers to stop during backup, by name. `"default"` stops the
+  whole compose stack the file belongs to, so it works only in a stack's own
+  `stacks/<name>/backup.ts`. In a `configs/backup/*.backup.ts` file there is no stack to stop, and
+  the runner fails that backup with a config error instead of copying the data live: list the
+  containers by name there.
 - `afterSuccess` - A command to run after the backup succeeded, once the stopped containers run
   again (optional). See below.
 
@@ -202,7 +206,7 @@ When adding a new service with persistent data:
    export default {
      name: "myservice",
      sourcePaths: "default", // Uses ${VOLUMES_PATH}/myservice
-     containers: { stop: "default" }, // Stops container "myservice"
+     containers: { stop: "default" }, // Stops the stack's compose project
    } as BackupConfig
    ```
 
@@ -218,7 +222,9 @@ When adding a new service with persistent data:
 
 3. **Skip backup config entirely** for stateless services (no volumes, config via env vars only)
 
-4. **For non-service backups** (server-specific folders), create `servers/{name}/configs/backup/mybackup.backup.ts` in your rostok project instead
+4. **For non-service backups** (server-specific folders), create `servers/{name}/configs/backup/mybackup.backup.ts` in your rostok project instead.
+   Name the containers to stop there (`stop: ["hl-app-db"]`): `"default"` is rejected outside a
+   stack
 
 The backup script automatically discovers configs from both locations during execution.
 

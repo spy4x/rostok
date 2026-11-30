@@ -1,4 +1,4 @@
-import { assertEquals } from "@std/assert"
+import { assertEquals, assertStringIncludes } from "@std/assert"
 import { BackupStatus } from "./types.ts"
 import type { BackupConfigState } from "./types.ts"
 
@@ -25,6 +25,30 @@ function config(afterSuccess: unknown): BackupConfigState {
     status: BackupStatus.IN_PROGRESS,
   }
 }
+
+function stopDefault(fileName: string): BackupConfigState {
+  return {
+    name: "app",
+    sourcePaths: ["/nonexistent/app"],
+    containers: { stop: "default" },
+    fileName,
+    status: BackupStatus.IN_PROGRESS,
+  }
+}
+
+Deno.test("stop default in a stack's backup.ts resolves to its compose stack", () => {
+  const c = stopDefault("app/backup.ts")
+  assertEquals(BackupConfigProcessor.normalize(c), true)
+  assertEquals(c.containers?.stop, ["__compose__"])
+})
+
+Deno.test("stop default in a configs/backup file fails the config and says to list containers", () => {
+  const c = stopDefault("app.backup.ts")
+  assertEquals(BackupConfigProcessor.normalize(c), false)
+  assertEquals(c.status, BackupStatus.ERROR)
+  assertEquals(c.errorAtStep, "config")
+  assertStringIncludes(c.error ?? "", "list the containers to stop by name")
+})
 
 Deno.test("a valid afterSuccess passes normalize unchanged", () => {
   const c = config(["docker", "exec", "app-db", "true"])
