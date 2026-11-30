@@ -1,7 +1,7 @@
 http:
   middlewares:
     # dashboard-auth — basic auth for Traefik dashboard.
-    # Works on all servers (unlike authelia which only runs on home).
+    # Works on servers without the authelia stack.
     dashboard-auth:
       basicAuth:
         usersFile: /etc/traefik/dynamic/.htpasswd
