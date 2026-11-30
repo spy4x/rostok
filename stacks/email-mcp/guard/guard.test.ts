@@ -362,3 +362,54 @@ Deno.test("guard: refuses GET, which would open a stream it does not filter", as
   await response.body?.cancel()
   assertEquals(upstream.calls.length, 0)
 })
+
+Deno.test("guard: healthz is healthy only when upstream answers initialize with a result", async () => {
+  const answers = [
+    () => Response.json({ jsonrpc: "2.0", id: 1, result: { serverInfo: { name: "up" } } }),
+    () =>
+      new Response(`event: message\r\ndata: {"jsonrpc":"2.0","id":1,"result":{}}\r\n\r\n`, {
+        headers: { "content-type": "text/event-stream" },
+      }),
+  ]
+  for (const answer of answers) {
+    const upstream = fakeUpstream(answer)
+    const response = await guardWith(upstream)(new Request("http://hl-email-mcp:9557/healthz"))
+    assertEquals(response.status, 200)
+    assertEquals(await response.text(), "ok")
+    assertEquals(upstream.calls.length, 1)
+    assertEquals(upstream.calls[0].method, "POST")
+    assertEquals((await upstream.calls[0].json()).method, "initialize")
+  }
+})
+
+Deno.test("guard: healthz is unhealthy when upstream is down, fails or answers without a result", async () => {
+  const fetches: (typeof fetch)[] = [
+    () => Promise.reject(new TypeError("connection refused")),
+    () => Promise.resolve(new Response("busy", { status: 503 })),
+    () => Promise.resolve(Response.json({ jsonrpc: "2.0", id: 1, error: { code: -32600 } })),
+  ]
+  for (const fetch of fetches) {
+    const guard = createGuard({ token: TOKEN, allowedUsers: OWNER, upstream: UPSTREAM, fetch })
+    const response = await guard(new Request("http://hl-email-mcp:9557/healthz"))
+    assertEquals(response.status, 503)
+    assertEquals(await response.text(), "upstream does not answer")
+  }
+})
+
+Deno.test("guard: healthz is unhealthy when upstream hangs past the health timeout", async () => {
+  // A hung upstream accepts the connection and never answers, as in the outage of spy4x/rostok#572.
+  const hangs: typeof fetch = (_input, init) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal?.reason))
+    })
+  const guard = createGuard({
+    token: TOKEN,
+    allowedUsers: OWNER,
+    upstream: UPSTREAM,
+    fetch: hangs,
+    healthTimeoutMs: 20,
+  })
+  const response = await guard(new Request("http://hl-email-mcp:9557/healthz"))
+  assertEquals(response.status, 503)
+  await response.body?.cancel()
+})

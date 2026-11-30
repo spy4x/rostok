@@ -46,8 +46,10 @@ services:
       upstream:
         condition: service_healthy
     healthcheck:
-      # 200 only with a valid token configured; it does not call upstream. busybox wget exits
-      # non-zero on any other status.
+      # 200 only with a valid token configured and upstream answering an MCP initialize within 3
+      # seconds (guard.ts), so this container shows upstream's state too (spy4x/rostok#575).
+      # busybox wget exits non-zero on any other status. The 5s timeout leaves the guard time to
+      # give up on upstream first; three misses in a row, not one slow answer, mark it unhealthy.
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9557/healthz"]
       interval: 30s
       timeout: 5s
