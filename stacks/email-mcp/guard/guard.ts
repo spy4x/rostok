@@ -90,7 +90,24 @@ export interface GuardConfig {
   upstream: string
   /** The fetch used to reach upstream; tests pass a fake one. */
   fetch?: typeof fetch
+  /** How long `/healthz` waits for upstream before it reports unhealthy. Default 3000 ms. */
+  healthTimeoutMs?: number
 }
+
+/**
+ * The MCP `initialize` that `/healthz` sends upstream. Upstream runs stateless (compose.yml), so it
+ * leaves no session behind, and it touches no mailbox.
+ */
+const HEALTH_PROBE = JSON.stringify({
+  jsonrpc: "2.0",
+  id: 1,
+  method: "initialize",
+  params: {
+    protocolVersion: "2024-11-05",
+    capabilities: {},
+    clientInfo: { name: "email-mcp-guard-healthz", version: "1" },
+  },
+})
 
 interface RpcMessage {
   jsonrpc?: unknown
@@ -252,6 +269,28 @@ export function createGuard(config: GuardConfig): (request: Request) => Promise<
     }
   }
 
+  /**
+   * Whether upstream answers an `initialize` with a result within the health timeout. A guard
+   * that answers while upstream hangs hid an outage for seven days (spy4x/rostok#575).
+   */
+  async function upstreamAnswers(): Promise<boolean> {
+    try {
+      const response = await upstreamFetch(config.upstream, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: HEALTH_PROBE,
+        redirect: "manual",
+        signal: AbortSignal.timeout(config.healthTimeoutMs ?? 3000),
+      })
+      return response.status === 200 && (await response.text()).includes(`"result"`)
+    } catch {
+      return false
+    }
+  }
+
   function passBack(upstream: Response, body: BodyInit | null): Response {
     return new Response(body, {
       status: upstream.status,
@@ -262,9 +301,10 @@ export function createGuard(config: GuardConfig): (request: Request) => Promise<
   return async (request: Request): Promise<Response> => {
     const path = new URL(request.url).pathname
     if (path === "/healthz") {
-      return new Response(configured ? "ok" : "token missing or too short", {
-        status: configured ? 200 : 503,
-      })
+      if (!configured) return new Response("token missing or too short", { status: 503 })
+      return await upstreamAnswers()
+        ? new Response("ok")
+        : new Response("upstream does not answer", { status: 503 })
     }
     if (!configured) return jsonResponse(503, { error: "guard has no valid EMAIL_MCP_TOKEN" })
     if (path !== "/mcp") return jsonResponse(404, { error: "not found" })
