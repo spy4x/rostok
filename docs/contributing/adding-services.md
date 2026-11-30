@@ -115,7 +115,7 @@ const backupConfig: BackupConfig = {
   name: "myservice",
   sourcePaths: "default",          // uses ${VOLUMES_PATH}/myservice
   containers: {
-    stop: "hl-myservice",          // container to stop+start during backup
+    stop: "default",               // stop+start this stack's compose project
   },
 }
 
@@ -128,10 +128,14 @@ This is the per-stack file the `scripts/backup/` system reads. The
 Options:
 - `sourcePaths: "default"` — auto-derived from `${VOLUMES_PATH}/<name>`
 - `sourcePaths: "/custom/path"` — explicit path
-- `containers.stop: "default"` — uses `hl-<name>` (same as container_name)
-- `containers.stop: ["hl-app", "hl-db"]` — multi-container stacks
-- `containers.stop: false` — no stop; live backup (e.g., DB that hot-
-  backups itself)
+- `containers.stop: "default"` — stops and restarts every running
+  service of this stack's compose project. Only a stack's own
+  `stacks/<name>/backup.ts` may use it; a user's
+  `configs/backup/*.backup.ts` file with it fails as a config error,
+  so list the containers by name there
+- `containers.stop: ["hl-app", "hl-db"]` — stop these containers by name
+- no `containers` — no stop; live backup (e.g., DB that hot-backups
+  itself)
 
 User-level backup configs that span multiple stacks (e.g., a
 home-directory mirror) live in the user's project folder, not in the
