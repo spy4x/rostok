@@ -753,6 +753,34 @@ Deno.test("runDeploy: ships a config-hash file that changes with the inline conf
   }
 })
 
+Deno.test("runDeploy: ships a config-hash file that changes with a bind-mounted stack file (#600)", async () => {
+  const f = await setupRunDeployFixture()
+  try {
+    await writeRunDeployServer(f.projectDir, ["alpha"])
+    const stackDir = join(f.projectDir, "stacks", "alpha")
+    await Deno.mkdir(join(stackDir, "data"), { recursive: true })
+    await Deno.writeTextFile(
+      join(stackDir, "compose.yml"),
+      `services:\n  app:\n    image: busybox\n    volumes:\n` +
+        `      - ./config.toml:/config.toml:ro\n      - ./data:/data\n`,
+    )
+    const deploy = async (config: string) => {
+      await Deno.writeTextFile(join(stackDir, "config.toml"), config)
+      await runDeploy({ cwd: f.projectDir, server: "test" }, f.io)
+      return await Deno.readTextFile(
+        join(f.remote.root, "srv", "apps", "stacks", "alpha", "rostok.config-hash.yml"),
+      )
+    }
+
+    const first = await deploy(`password = "a"`)
+    assertStringIncludes(first, `"rostok.config-hash"`)
+    assertEquals(await deploy(`password = "a"`), first)
+    assertNotEquals(await deploy(`password = "b"`), first)
+  } finally {
+    await teardownRunDeployFixture(f)
+  }
+})
+
 Deno.test("runDeploy: deploys successfully to a fresh remote with no PATH_APPS directory at all (#233 point 2)", async () => {
   const f = await setupRunDeployFixture()
   try {

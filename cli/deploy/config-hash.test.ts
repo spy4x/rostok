@@ -81,3 +81,77 @@ Deno.test("configHashCompose: the generated file holds a hash, never the content
   assert(out && !out.includes("s3cr3t-value") && !out.includes("token:"))
   assert(/"rostok\.config-hash": "[0-9a-f]{64}"/.test(out))
 })
+
+const mounts = `services:
+  app:
+    image: app
+    volumes:
+      - ./config.toml:/config.toml:ro
+      - ./data:/data
+      - named:/cache
+      - /etc/hosts:/etc/hosts:ro
+      - ../other/secret.txt:/secret.txt
+      - \${CONF}:/conf
+  long:
+    image: long
+    volumes:
+      - type: bind
+        source: ./nested/./rules.yml
+        target: /rules.yml
+  sidecar:
+    image: sidecar
+`
+
+/** A reader over in-memory stack files; a name not in `files` reads as missing or a folder. */
+function reader(files: Record<string, string>, asked: string[] = []) {
+  return (path: string) => {
+    asked.push(path)
+    return Promise.resolve(path in files ? new TextEncoder().encode(files[path]) : undefined)
+  }
+}
+
+Deno.test("configHashCompose: a changed bind-mounted stack file changes only the label of the service that mounts it", async () => {
+  const files = { "config.toml": `password = "a"`, "nested/rules.yml": "r" }
+  const before = await configHashCompose([mounts], {}, reader(files))
+  const changed = await configHashCompose(
+    [mounts],
+    {},
+    reader({ ...files, "config.toml": `password = "b"` }),
+  )
+  const parseLabels = (out?: string) => {
+    assert(out, "expected a generated compose file")
+    const doc = parse(out) as { services: Record<string, { labels: Record<string, string> }> }
+    return Object.fromEntries(
+      Object.entries(doc.services).map(([name, def]) => [name, def.labels[CONFIG_HASH_LABEL]]),
+    )
+  }
+  assertEquals(Object.keys(parseLabels(before)).sort(), ["app", "long"])
+  assertNotEquals(parseLabels(changed).app, parseLabels(before).app)
+  assertEquals(parseLabels(changed).long, parseLabels(before).long)
+})
+
+Deno.test("configHashCompose: an unchanged bind-mounted stack file gives the same file, so compose recreates nothing", async () => {
+  const files = { "config.toml": `password = "a"`, "nested/rules.yml": "r" }
+  assertEquals(
+    await configHashCompose([mounts], {}, reader(files)),
+    await configHashCompose([mounts], {}, reader({ ...files })),
+  )
+})
+
+Deno.test("configHashCompose: reads only plain ./ files inside the stack directory", async () => {
+  const asked: string[] = []
+  await configHashCompose([mounts], {}, reader({}, asked))
+  assertEquals(asked.sort(), ["config.toml", "data", "nested/rules.yml"])
+  // A folder or a missing file reads as undefined and labels nothing.
+  assertEquals(await configHashCompose([mounts], {}, reader({})), undefined)
+})
+
+Deno.test("configHashCompose: a service with only an inline config keeps its label when files are read too", async () => {
+  const text = compose("expr: temp > 90")
+  assertEquals(await configHashCompose([text], {}, reader({})), await configHashCompose([text], {}))
+})
+
+Deno.test("configHashCompose: the label of a bind-mounted file holds a hash, never the file", async () => {
+  const out = await configHashCompose([mounts], {}, reader({ "config.toml": "s3cr3t-value" }))
+  assert(out && !out.includes("s3cr3t-value") && !out.includes("config.toml"))
+})
