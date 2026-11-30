@@ -15,6 +15,9 @@ import {
   isDeviceArray,
   isFolderArray,
   isSystemStatus,
+  main,
+  type MainDeps,
+  PRIVACY_OPTIONS,
   resolveFolderDeviceIds,
   runRemote,
   sshOptionArgs,
@@ -566,4 +569,46 @@ Deno.test("folderEqual: a different device set or another changed field is still
   assertEquals(folderEqual(currentFolder, otherSet), false)
   const otherPath = { ...currentFolder, devices: [...currentFolder.devices].reverse(), path: "/x" }
   assertEquals(folderEqual(currentFolder, otherPath), false)
+})
+
+/** Fake I/O for `main()` that records every call in order (#569). */
+function recordingDeps(config: string | undefined): { deps: MainDeps; calls: unknown[][] } {
+  const calls: unknown[][] = []
+  const deps: MainDeps = {
+    apiKey: "test-key",
+    waitForApi: () => {
+      calls.push(["wait"])
+      return Promise.resolve()
+    },
+    apiSend: (method, path, body) => {
+      calls.push([method, path, body])
+      return Promise.resolve()
+    },
+    apiGet: <T>(path: string) => {
+      calls.push(["GET", path])
+      const reply = path === "/rest/system/status" ? { myID: HOME_ID } : []
+      return Promise.resolve(reply as T)
+    },
+    readConfig: () => {
+      calls.push(["read configs/syncthing.yml"])
+      if (config === undefined) return Promise.reject(new Deno.errors.NotFound("no file"))
+      return Promise.resolve(config)
+    },
+  }
+  return { deps, calls }
+}
+
+const PRIVACY_PATCH = ["PATCH", "/rest/config/options", PRIVACY_OPTIONS]
+
+Deno.test("main: without configs/syncthing.yml it still turns crash and usage reports off", async () => {
+  const { deps, calls } = recordingDeps(undefined)
+  await main(deps)
+  assertEquals(calls, [["wait"], PRIVACY_PATCH, ["read configs/syncthing.yml"]])
+})
+
+Deno.test("main: with configs/syncthing.yml it turns reports off before reading the file", async () => {
+  const { deps, calls } = recordingDeps("data_dir: /srv/sync\n")
+  await main(deps)
+  assertEquals(calls.slice(0, 3), [["wait"], PRIVACY_PATCH, ["read configs/syncthing.yml"]])
+  assertEquals(calls.filter((c) => c[0] === "PATCH"), [PRIVACY_PATCH])
 })
