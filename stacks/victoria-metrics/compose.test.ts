@@ -120,3 +120,18 @@ Deno.test("victoria-metrics: vmalert reads the host rules and the server's own r
   const rules = compose.services.vmalert.command?.filter((f) => f.startsWith("-rule="))
   assertEquals(rules, ["-rule=/etc/vmalert/host.yml", "-rule=/etc/vmalert/extra/*.yml"])
 })
+
+Deno.test("victoria-metrics: an ntfy title falls back to the project label without a server label", () => {
+  // A Seed project ships series with `project` and no `server`, so its alerts arrived titled
+  // ": ApiErrors" (spy4x/rostok#592).
+  const env = (compose.services.alertmanager as { environment?: string[] }).environment ?? []
+  const query = env.find((e) => e.startsWith("NTFY_TEMPLATE="))?.slice("NTFY_TEMPLATE=".length)
+  const title = new URLSearchParams(query).get("t") ?? ""
+  assertEquals(
+    title.startsWith(
+      "{{or (index .alerts 0).labels.server (index .alerts 0).labels.project}}: ",
+    ),
+    true,
+    title,
+  )
+})
