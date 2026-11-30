@@ -2,8 +2,8 @@
 //
 // Ollama: local LLM server. The compose file reserves every NVIDIA GPU, so the host needs an
 // NVIDIA GPU with the NVIDIA Container Toolkit; Docker refuses to start the container otherwise.
-// The Traefik router uses the `authelia@file` middleware: Traefik serves 404 on it until an
-// `authelia` middleware exists in its file provider (the authelia stack).
+// The Traefik router uses the `authelia@file` middleware, which the traefik stack ships; it
+// answers 500 until the authelia stack is deployed.
 
 import type { StackMeta } from "@rostok/cli"
 

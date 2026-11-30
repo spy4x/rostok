@@ -42,10 +42,8 @@ Declared in `+meta.ts`. Requires the `traefik` stack. Server-level keys (`DOMAIN
 
 ## Authelia middleware
 
-The router uses the Traefik middleware `authelia@file`. The stack therefore needs a Traefik
-file-provider middleware named `authelia` (forward-auth to Authelia). No catalog stack provides
-it yet, see https://github.com/spy4x/rostok/issues/301. Without it Traefik disables the router
-and the site answers 404.
+The router uses the Traefik middleware `authelia@file`, which the traefik stack ships. It needs
+the authelia stack on the same server; without it the site answers 500 and stays closed.
 
 ## Image tags
 

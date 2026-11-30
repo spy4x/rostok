@@ -3,6 +3,8 @@
 // services and middlewares (a login middleware, a route to a service that
 // is not a stack, a CORS rule for one of its hosts) next to the shared base
 // config (00-base.yml) every server gets, without the catalog knowing them.
+// A server file that defines its own `authelia` middleware makes the hook leave
+// out the catalog's authelia.yml, so Traefik never sees the name twice.
 //
 // Also generates .htpasswd for dashboard-auth by bcrypt-hashing
 // TRAEFIK_BASIC_AUTH_PASSWORD. Uses `npm:bcryptjs` instead of the
@@ -32,6 +34,7 @@
 // (`configs/` is the project's `servers/<server>/configs/`.)
 
 import { compareSync, hashSync } from "npm:bcryptjs@3.0.3"
+import { parse as parseYaml } from "npm:yaml@2.8.2"
 
 const DYNAMIC_DIR = "stacks/traefik/dynamic"
 const HTPASSWD_PATH = `${DYNAMIC_DIR}/.htpasswd`
@@ -268,6 +271,44 @@ export async function copyServerConfigs(source: string, dest: string): Promise<s
   return copied.sort()
 }
 
+/** The catalog file that defines the `authelia` middleware (spy4x/rostok#557). */
+export const AUTHELIA_FILE = "authelia.yml"
+
+/**
+ * Whether a dynamic config file's text defines an HTTP middleware named `authelia`. Traefik also
+ * reads Go templates, which may not parse as YAML; such a file counts when any line starts an
+ * `authelia:` key, so a doubt keeps the server's own definition rather than a conflict.
+ */
+export function definesAutheliaMiddleware(text: string): boolean {
+  try {
+    const config = parseYaml(text) as { http?: { middlewares?: Record<string, unknown> } } | null
+    return Object.hasOwn(config?.http?.middlewares ?? {}, "authelia")
+  } catch {
+    return /^\s*["']?authelia["']?\s*:/m.test(text)
+  }
+}
+
+/**
+ * Remove the catalog's `authelia.yml` from `dest` when a server file other than it (one of
+ * `copied`, already in `dest`) defines the `authelia` middleware itself. Traefik's file provider
+ * reports a conflict when two files define one middleware, so the server's own definition, which
+ * predates the catalog's, wins. Returns the name of the server file that does, if any.
+ */
+export async function dropShippedAuthelia(
+  dest: string,
+  copied: string[],
+): Promise<string | undefined> {
+  for (const name of copied) {
+    if (name === AUTHELIA_FILE) continue
+    if (!definesAutheliaMiddleware(await Deno.readTextFile(`${dest}/${name}`))) continue
+    await Deno.remove(`${dest}/${AUTHELIA_FILE}`).catch((err) => {
+      if (!(err instanceof Deno.errors.NotFound)) throw err
+    })
+    return name
+  }
+  return undefined
+}
+
 if (import.meta.main) {
   try {
     const copied = await copyServerConfigs(CONFIG_SOURCE, DYNAMIC_DIR)
@@ -276,6 +317,12 @@ if (import.meta.main) {
     }
     for (const name of copied) {
       console.log(`Copied ${CONFIG_SOURCE}/${name} → ${DYNAMIC_DIR}/${name}`)
+    }
+    const own = await dropShippedAuthelia(DYNAMIC_DIR, copied)
+    if (own) {
+      console.log(
+        `${own} defines the authelia middleware, left out ${DYNAMIC_DIR}/${AUTHELIA_FILE}`,
+      )
     }
     await generateHtpasswd()
   } catch (err) {
