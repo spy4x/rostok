@@ -144,6 +144,9 @@ export const SHIPPED_STACK_FILES: Record<string, readonly string[]> = {
   solidtime: [
     "compose.yml",
   ],
+  postgres: [
+    "compose.yml",
+  ],
   "docker-registry": [
     "compose.yml",
     "before.deploy.ts",
