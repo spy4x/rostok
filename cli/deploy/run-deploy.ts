@@ -87,6 +87,7 @@ import {
 } from "./env.ts"
 import { checkLocalDeployPaths, checkLocalDockerEndpoint } from "./local-server.ts"
 import { checkDockerGroup, checkRemotePathsNotNested, needsRemoteSudo } from "./docker-preflight.ts"
+import { CONFIG_HASH_FILE, configHashCompose } from "./config-hash.ts"
 import { type ResolvedStackFiles, resolveStackFiles } from "./stack-files.ts"
 import { validateStackConfigs } from "./validate-stack-config.ts"
 import { type HookContext, runHook } from "./hooks.ts"
@@ -559,6 +560,23 @@ export async function runDeploy(
             `${stripControlChars(staleCleanupResult.error).trim() || cleanupOutput}`,
         )
       }
+    }
+
+    // #601: label each service that mounts an inline config with its hash,
+    // so `up -d` recreates it when the config changed. Done after the
+    // hooks, which may still change the staged .env the content reads.
+    const stagedEnv = {
+      ...entriesToRecord(await readEnvFile(stagedRootEnvPath)),
+      ...entriesToRecord(await readEnvFile(stagedEnvPath)),
+    }
+    for (const stackConfig of stacks) {
+      const stackDir = join(stagingDir, "stacks", stackConfig.name)
+      const texts = await Promise.all([
+        readTextIfExists(join(stackDir, "compose.yml")),
+        readTextIfExists(join(stagingDir, "compose-override", `${stackConfig.name}.yml`)),
+      ])
+      const hashCompose = await configHashCompose(texts, stagedEnv)
+      if (hashCompose) await Deno.writeTextFile(join(stackDir, CONFIG_HASH_FILE), hashCompose)
     }
 
     console.log(`Syncing files to ${SSH_ADDRESS}:${PATH_APPS}...`)
