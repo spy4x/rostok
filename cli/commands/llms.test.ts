@@ -2,7 +2,9 @@
 
 import { assertEquals, assertRejects, assertStringIncludes } from "@std/assert"
 import { join } from "@std/path"
+import { generateAgeKey } from "@spy4x/server/env-age64"
 import type { CatalogEntry } from "../catalog.ts"
+import { encryptProjectEnv } from "../domains-file.ts"
 import { UserError } from "../errors.ts"
 import { collectServices, renderLlms, runLlms } from "./llms.ts"
 
@@ -98,10 +100,32 @@ Deno.test("llms: the server .env wins over .env.root", async () => {
   })
 })
 
-Deno.test("llms: a server without a plaintext .env fails and names rostok env decrypt", async () => {
+Deno.test("llms: a server with neither .env nor .env.age fails and names rostok env decrypt", async () => {
   await withProject(async (dir) => {
     await writeServer(dir, "home", [{ name: "ntfy" }], undefined)
     await assertRejects(() => collectServices(dir, CATALOG), UserError, "rostok env decrypt")
+  })
+})
+
+Deno.test("llms --check: passes with only .env.age files and no age key", async () => {
+  await withProject(async (dir) => {
+    await generateAgeKey(dir)
+    await Deno.writeTextFile(join(dir, ".env.root"), "DOMAIN=example.com\nROOT_TOKEN=s3cret\n")
+    await writeServer(
+      dir,
+      "home",
+      [{ name: "ntfy", aiCanUse: true }],
+      "SERVER_NAME=home\nNTFY_DOMAIN=ntfy-${SERVER_NAME}.${DOMAIN}\nNTFY_TOKEN=s3cret\n",
+    )
+    await encryptProjectEnv(dir)
+    await runLlms(dir, false)
+    // A fresh clone: committed files only, so no plaintext .env and no .age/key.txt.
+    await Deno.remove(join(dir, ".env.root"))
+    await Deno.remove(join(dir, "servers", "home", ".env"))
+    await Deno.remove(join(dir, ".age"), { recursive: true })
+    assertEquals(await runLlms(dir, true), "llms.txt is up to date.")
+    const [service] = await collectServices(dir, CATALOG)
+    assertEquals(service.urls, ["https://ntfy-home.example.com"])
   })
 })
 

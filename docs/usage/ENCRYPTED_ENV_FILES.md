@@ -109,12 +109,26 @@ of the password, on every deploy.
 - `rostok stack add --var KEY='${DOMAIN}'` now writes the value literally,
   in single quotes. To refer to another key, edit `.env` by hand.
 
+## Domains stay readable
+
+Every `rostok env encrypt` (and the encrypt the wizard runs after each write) also copies the
+domain keys of `.env.root` and each `servers/<server>/.env` to a plaintext `domains.json` beside
+the file: `SERVER_NAME`, `DOMAIN` and every `*_DOMAIN`, nothing else. Domains are not secrets:
+they are public in DNS and in certificate transparency logs. Commit `domains.json` with
+`.env.age`: it lets `rostok llms --check` run without the age key, in CI or a fresh clone.
+
+Each entry holds the value and the SHA-256 of that key's ciphertext in `.env.age`. An unchanged
+value keeps its ciphertext, so the file does not churn; a changed one without a fresh
+`domains.json` is caught, and `rostok llms` names the key. Never put a secret in a key named
+`*_DOMAIN`.
+
 ## File Structure
 
 ```
 servers/
 └── home/
     ├── .env.age          # ✅ age64-encrypted (safe in Git)
+    ├── domains.json      # ✅ Plaintext domain keys of .env (commit it)
     └── .env              # ❌ Decrypted (gitignored)
 .age/
 └── key.txt               # ❌ Secret key (gitignored, in main repo)
@@ -144,7 +158,7 @@ To allow multiple people to decrypt, share the `.age/key.txt` file securely
 
 | Command | Description |
 |---------|-------------|
-| `rostok env encrypt` | `.env` → `.env.age` (diff-based, only changed values) |
+| `rostok env encrypt` | `.env` → `.env.age` (diff-based, only changed values), plus `domains.json` |
 | `rostok env decrypt` | `.env.age` → `.env` (decrypts age64) |
 
 ## Troubleshooting
