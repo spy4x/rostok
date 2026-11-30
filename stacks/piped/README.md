@@ -43,6 +43,29 @@ Before deployment, a `config.properties` file is generated from the template wit
 - **API**: `https://${PIPED_API_DOMAIN}`
 - **Proxy**: `https://${PIPED_PROXY_DOMAIN}`
 
+## Authelia sign-in
+
+All three routers (frontend, API and proxy) use the Traefik middleware `authelia@file` by default.
+An open Piped is a free YouTube proxy for anyone who finds the host: in November 2026 a crawler
+fetched thousands of videos through one, YouTube flagged the server's address, and every other
+YouTube client on that server then failed with "Sign in to confirm you're not a bot".
+
+The stack therefore needs the `authelia` stack and its middleware in a Traefik dynamic file (see
+"Protecting a service" in [the authelia README](../authelia/README.md)). Without the middleware
+Traefik drops the routers and the hosts answer 404, so the stack fails closed.
+
+The browser loads the frontend after the sign-in, but Piped's frontend calls the API and proxy
+hosts from the browser without cookies, so Authelia turns those calls away and videos do not
+play. The default keeps the stack closed; to use it, choose which host to open:
+
+- `PIPED_API_MIDDLEWARES` and `PIPED_PROXY_MIDDLEWARES` set to `frame-deny@file,robots-deny@file`
+  make the API and proxy public on purpose. The frontend stays behind the sign-in, but anyone who
+  learns the API or proxy host can stream through your server again.
+- `PIPED_MIDDLEWARES` does the same for the frontend.
+
+Set these in the server's `.env` and deploy. Public hosts put your server's address at risk of the
+same flag; a server that also runs other YouTube clients (MeTube) loses them too.
+
 ## First-Time Setup
 
 1. Open `https://${PIPED_DOMAIN}`
@@ -74,16 +97,19 @@ Videos and thumbnails are not stored locally (proxied from YouTube).
 
 ## Variables
 
-Declared in `+meta.ts`; `rostok stack add piped` writes them to the server's `.env`. Requires the `traefik` stack. Server-level keys (`DOMAIN`, `VOLUMES_PATH`) are shared by every stack. The three hosts need DNS records.
+Declared in `+meta.ts`; `rostok stack add piped` writes them to the server's `.env`. Requires the `traefik` stack, and Authelia for the middleware on the routers. Server-level keys (`DOMAIN`, `VOLUMES_PATH`) are shared by every stack. The three hosts need DNS records.
 
-| Key                  | Default                | Meaning                        |
-| -------------------- | ---------------------- | ------------------------------ |
-| `PIPED_DOMAIN`       | `piped.${DOMAIN}`      | Public host of the frontend    |
-| `PIPED_API_DOMAIN`   | `pipedapi.${DOMAIN}`   | Public host of the API         |
-| `PIPED_PROXY_DOMAIN` | `pipedproxy.${DOMAIN}` | Public host of the video proxy |
-| `PIPED_DB_NAME`      | `piped`                | Postgres database              |
-| `PIPED_DB_USER`      | `piped`                | Postgres user                  |
-| `PIPED_DB_PASSWORD`  | generated, secret      | Postgres password              |
+| Key                       | Default                                          | Meaning                        |
+| ------------------------- | ------------------------------------------------ | ------------------------------ |
+| `PIPED_DOMAIN`            | `piped.${DOMAIN}`                                | Public host of the frontend    |
+| `PIPED_API_DOMAIN`        | `pipedapi.${DOMAIN}`                             | Public host of the API         |
+| `PIPED_PROXY_DOMAIN`      | `pipedproxy.${DOMAIN}`                           | Public host of the video proxy |
+| `PIPED_MIDDLEWARES`       | `frame-deny@file,authelia@file,robots-deny@file` | Frontend router middlewares    |
+| `PIPED_API_MIDDLEWARES`   | `frame-deny@file,authelia@file,robots-deny@file` | API router middlewares         |
+| `PIPED_PROXY_MIDDLEWARES` | `frame-deny@file,authelia@file,robots-deny@file` | Proxy router middlewares       |
+| `PIPED_DB_NAME`           | `piped`                                          | Postgres database              |
+| `PIPED_DB_USER`           | `piped`                                          | Postgres user                  |
+| `PIPED_DB_PASSWORD`       | generated, secret                                | Postgres password              |
 
 ## Image tags
 
