@@ -16,6 +16,8 @@ interface Compose {
       entrypoint?: string[]
       command?: string[]
       memswap_limit?: string
+      restart?: string
+      healthcheck?: { test: string[]; timeout: string; retries: number }
       deploy?: { resources: { limits: { memory: string } } }
     }
   >
@@ -76,10 +78,38 @@ Deno.test("email-mcp: the upstream server starts the installed program, not uv r
 Deno.test("email-mcp: the upstream server turns on stateless HTTP before its CLI starts", () => {
   // In stateful mode every initialize, the healthcheck's included, leaves a session in memory until
   // a restart: about 45 MiB per 1000, so the server ran out of memory and hung within days.
+  // Every statement exactly, in order: a `#` in front of the setting, which a search for its text
+  // would still find, fails here (spy4x/rostok#575).
   const code = compose.services.upstream.entrypoint?.[4] ?? ``
-  const start = code.indexOf(`app()`)
-  const stateless = code.indexOf(`mcp.settings.stateless_http = True`)
-  assertEquals(stateless >= 0 && stateless < start, true, code)
+  assertEquals(code.split(`; `), [
+    `from mcp_email_server.app import mcp`,
+    `mcp.settings.stateless_http = True`,
+    `from mcp_email_server.cli import app`,
+    `app()`,
+  ])
+})
+
+Deno.test("email-mcp: both services restart after a crash or an out-of-memory kill", () => {
+  // With no swap, an out-of-memory kill is how a leak ends; only this policy starts it again.
+  for (const name of ["email-mcp", "upstream"]) {
+    assertEquals(compose.services[name].restart, `unless-stopped`, name)
+  }
+})
+
+Deno.test("email-mcp: the guard's healthcheck asks /healthz, which calls upstream", () => {
+  // guard.ts answers /healthz only after upstream answers, within 3 seconds; Docker's timeout must
+  // be longer, or a slow upstream reads as a dead guard.
+  const check = compose.services["email-mcp"].healthcheck
+  assertEquals(check?.test, [
+    "CMD",
+    "wget",
+    "-q",
+    "-O",
+    "/dev/null",
+    "http://127.0.0.1:9557/healthz",
+  ])
+  assertEquals(check?.timeout, `5s`)
+  assertEquals(check?.retries, 3)
 })
 
 Deno.test("email-mcp: no service has swap on top of its memory limit", () => {
