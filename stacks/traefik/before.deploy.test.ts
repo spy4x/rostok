@@ -6,7 +6,10 @@ import { join } from "@std/path"
 import { compareSync, getRounds } from "npm:bcryptjs@3.0.3"
 
 import {
+  AUTHELIA_FILE,
   copyServerConfigs,
+  definesAutheliaMiddleware,
+  dropShippedAuthelia,
   hashPassword,
   parseReadOutput,
   resolveHtpasswdCredential,
@@ -374,5 +377,107 @@ Deno.test("over ssh, a failed read writes a fresh .htpasswd", async () => {
     assertEquals(compareSync("s3cr3t", staged.content.trim().split(":")[1]), true)
   } finally {
     await Deno.remove(binDir, { recursive: true })
+  }
+})
+
+// ── the shipped authelia middleware (#557) ──────────────────────────────
+
+const OWN_AUTHELIA = `http:
+  middlewares:
+    authelia:
+      forwardAuth:
+        address: http://sso:9091/api/authz/forward-auth
+`
+
+Deno.test("definesAutheliaMiddleware: finds the middleware, not a router or service named authelia", () => {
+  assertEquals(definesAutheliaMiddleware(OWN_AUTHELIA), true)
+  assertEquals(
+    definesAutheliaMiddleware(
+      "http:\n  routers:\n    authelia:\n      rule: Host(`a`)\n  services:\n    authelia: {}\n",
+    ),
+    false,
+  )
+  assertEquals(definesAutheliaMiddleware("http:\n  middlewares:\n    cors: {}\n"), false)
+  assertEquals(definesAutheliaMiddleware(""), false)
+})
+
+Deno.test("definesAutheliaMiddleware: a Go template that is no YAML counts when it names authelia", () => {
+  assertEquals(definesAutheliaMiddleware("{{ if }}\n  middlewares:\n    authelia:\n  x: [\n"), true)
+  assertEquals(definesAutheliaMiddleware("{{ if }}\n  middlewares:\n    cors:\n  x: [\n"), false)
+})
+
+/** A staged dynamic dir holding the catalog's authelia.yml and the given server files. */
+async function stagedDynamic(files: Record<string, string>): Promise<string> {
+  const root = await Deno.makeTempDir()
+  const source = join(root, "configs")
+  const dest = join(root, "dynamic")
+  await Deno.mkdir(source)
+  await Deno.mkdir(dest)
+  await Deno.copyFile(new URL("./dynamic/authelia.yml", import.meta.url), join(dest, AUTHELIA_FILE))
+  for (const [name, text] of Object.entries(files)) {
+    await Deno.writeTextFile(join(source, name), text)
+  }
+  await dropShippedAuthelia(dest, await copyServerConfigs(source, dest))
+  return root
+}
+
+const names = async (dir: string) =>
+  (await Array.fromAsync(Deno.readDir(dir))).map((e) => e.name).sort()
+
+Deno.test("a server file that defines authelia itself leaves the catalog's authelia.yml out", async () => {
+  const root = await stagedDynamic({ "10-sso.yml": OWN_AUTHELIA, "20-cors.yml": "http: {}\n" })
+  try {
+    assertEquals(await names(join(root, "dynamic")), ["10-sso.yml", "20-cors.yml"])
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test("a server file named authelia.yml replaces the catalog's and is kept", async () => {
+  const root = await stagedDynamic({ "authelia.yml": OWN_AUTHELIA })
+  try {
+    assertEquals(await names(join(root, "dynamic")), ["authelia.yml"])
+    assertEquals(await Deno.readTextFile(join(root, "dynamic/authelia.yml")), OWN_AUTHELIA)
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test("without a server definition the catalog's authelia.yml is deployed", async () => {
+  const root = await stagedDynamic({ "10-cors.yml": "http:\n  middlewares:\n    cors: {}\n" })
+  try {
+    assertEquals(await names(join(root, "dynamic")), ["10-cors.yml", "authelia.yml"])
+    assertEquals(
+      await Deno.readTextFile(join(root, "dynamic/authelia.yml")),
+      await Deno.readTextFile(new URL("./dynamic/authelia.yml", import.meta.url)),
+    )
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test("the hook leaves out the catalog's authelia.yml in a staging folder whose server defines it", async () => {
+  const staging = await Deno.makeTempDir()
+  try {
+    const dynamic = join(staging, "stacks/traefik/dynamic")
+    await Deno.mkdir(dynamic, { recursive: true })
+    await Deno.copyFile(
+      new URL("./dynamic/authelia.yml", import.meta.url),
+      join(dynamic, AUTHELIA_FILE),
+    )
+    await Deno.mkdir(join(staging, "configs/traefik/dynamic"), { recursive: true })
+    await Deno.writeTextFile(join(staging, "configs/traefik/dynamic/10-sso.yml"), OWN_AUTHELIA)
+
+    const out = await new Deno.Command(Deno.execPath(), {
+      args: ["run", "-A", new URL("./before.deploy.ts", import.meta.url).href],
+      cwd: staging,
+      env: { TRAEFIK_BASIC_AUTH_USER: "admin", TRAEFIK_BASIC_AUTH_PASSWORD: "s3cr3t" },
+      stdout: "piped",
+      stderr: "piped",
+    }).output()
+    assertEquals(out.code, 0, new TextDecoder().decode(out.stderr))
+    assertEquals(await names(dynamic), [".htpasswd", "10-sso.yml"])
+  } finally {
+    await Deno.remove(staging, { recursive: true })
   }
 })

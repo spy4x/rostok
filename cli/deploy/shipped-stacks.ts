@@ -23,6 +23,7 @@ export const SHIPPED_STACK_FILES: Record<string, readonly string[]> = {
     "before.deploy.ts",
     "after.deploy.ts",
     "dynamic/00-base.yml",
+    "dynamic/authelia.yml",
   ],
   gatus: [
     "compose.yml",
