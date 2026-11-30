@@ -1,0 +1,126 @@
+name: ${PROJECT}
+
+networks:
+  proxy:
+    external: true
+  # Only GlitchTip, its database and Valkey. `internal`: neither store needs a route out. GlitchTip
+  # itself reaches the outside (mail, alert webhooks) through `proxy`.
+  glitchtip:
+    internal: true
+
+services:
+  glitchtip-db:
+    container_name: hl-glitchtip-db
+    image: postgres:${GLITCHTIP_DB_IMAGE_TAG:-18-alpine}
+    restart: unless-stopped
+    # GlitchTip partitions its event tables. A query that spans partitions locks each one and its
+    # indexes, so Postgres' default of 64 locks runs out; GlitchTip's own compose file sets 512.
+    command: ["postgres", "-c", "max_locks_per_transaction=512"]
+    environment:
+      - POSTGRES_DB=glitchtip
+      - POSTGRES_USER=glitchtip
+      - POSTGRES_PASSWORD=${GLITCHTIP_DB_PASSWORD}
+    volumes:
+      - ${VOLUMES_PATH}/glitchtip/postgres:/var/lib/postgresql:z
+    networks:
+      - glitchtip
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U glitchtip -d glitchtip"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.5"
+
+  # The task queue and the cache. Its data is worth keeping across a restart (queued tasks), not
+  # worth restoring.
+  glitchtip-valkey:
+    container_name: hl-glitchtip-valkey
+    image: valkey/valkey:${GLITCHTIP_VALKEY_IMAGE_TAG:-9.2.1-alpine}
+    restart: unless-stopped
+    volumes:
+      - ${VOLUMES_PATH}/glitchtip/valkey:/data:z
+    networks:
+      - glitchtip
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.25"
+    security_opt:
+      - no-new-privileges:true
+
+  # GlitchTip - error tracking that speaks Sentry's protocol. https://glitchtip.com
+  # From 7.0 one process serves the web app and the ingest API and runs the task worker and the
+  # scheduler, so there is no separate worker container. It migrates the database on start.
+  glitchtip:
+    container_name: hl-glitchtip
+    image: glitchtip/glitchtip:${GLITCHTIP_IMAGE_TAG:-7.0.0}
+    restart: unless-stopped
+    environment:
+      - DATABASE_URL=postgres://glitchtip:${GLITCHTIP_DB_PASSWORD}@glitchtip-db:5432/glitchtip
+      - VALKEY_URL=redis://glitchtip-valkey:6379/0
+      - SECRET_KEY=${GLITCHTIP_SECRET_KEY}
+      # The public URL: DSNs, links in mail and the secure-cookie default are built from it.
+      - GLITCHTIP_DOMAIN=https://${GLITCHTIP_DOMAIN:-errors.${DOMAIN}}
+      # `localhost` for the container's own healthcheck.
+      - ALLOWED_HOSTS=${GLITCHTIP_DOMAIN:-errors.${DOMAIN}},localhost
+      # Traefik ends TLS, so Django sees plain HTTP; this lets its CSRF check accept the HTTPS
+      # origin of the sign-in and admin forms.
+      - CSRF_TRUSTED_ORIGINS=https://${GLITCHTIP_DOMAIN:-errors.${DOMAIN}}
+      # Off: nobody can sign up once the first account exists (create it with `createsuperuser`,
+      # README). Only a superuser creates further organizations.
+      - ENABLE_USER_REGISTRATION=false
+      - ENABLE_ORGANIZATION_CREATION=false
+      # Off: Gatus watches the stacks' URLs. Also keeps GlitchTip from probing hosts for anyone
+      # who can create a project.
+      - GLITCHTIP_ENABLE_UPTIME=false
+      - GLITCHTIP_RETENTION_DAYS=${GLITCHTIP_RETENTION_DAYS:-90}
+      # `consolemail://` writes mail to the container log. Set an SMTP URL to send real mail.
+      - EMAIL_URL=${GLITCHTIP_EMAIL_URL:-consolemail://}
+      - DEFAULT_FROM_EMAIL=${GLITCHTIP_FROM_EMAIL:-glitchtip@${DOMAIN}}
+      - VTASKS_CONCURRENCY=2
+    volumes:
+      # Source maps and other uploaded debug files.
+      - ${VOLUMES_PATH}/glitchtip/uploads:/code/uploads:z
+    depends_on:
+      glitchtip-db:
+        condition: service_healthy
+      glitchtip-valkey:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "/code/healthcheck.py"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: "1"
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - proxy
+      - glitchtip
+    # One router for the whole host and no Authelia: GlitchTip has its own sign-in, and SDKs post
+    # events to /api/<project>/envelope/ and /api/<project>/store/ from any origin with only the
+    # DSN's key.
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy"
+      - "traefik.http.services.hl-glitchtip.loadbalancer.server.port=8000"
+      - "traefik.http.routers.hl-glitchtip.rule=Host(`${GLITCHTIP_DOMAIN:-errors.${DOMAIN}}`)"
+      - "traefik.http.routers.hl-glitchtip.middlewares=frame-deny@file,robots-deny@file"
+      - "traefik.http.routers.hl-glitchtip.entrypoints=websecure"
+      - "traefik.http.routers.hl-glitchtip.tls=true"
+      - "traefik.http.routers.hl-glitchtip.tls.certresolver=myresolver"
