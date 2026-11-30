@@ -21,7 +21,7 @@ fail() {
 case "$(uname -s)" in
   Linux) os="unknown-linux-gnu" ;;
   Darwin) os="apple-darwin" ;;
-  *) fail "no rostok binary for $(uname -s); install with Deno instead: deno install -g -A -n rostok jsr:@rostok/cli" ;;
+  *) fail "no rostok binary for $(uname -s); install with Deno instead: deno install -g -A --minimum-dependency-age=0 -n rostok jsr:@rostok/cli" ;;
 esac
 case "$(uname -m)" in
   x86_64 | amd64) arch="x86_64" ;;

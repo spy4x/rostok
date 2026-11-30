@@ -196,6 +196,8 @@ Deno.test("upgrade from a Deno install prints the deno install command instead",
     assertEquals(seen, [])
     assertEquals(await Deno.readTextFile(execPath), "old binary")
     assertStringIncludes(logs.join("\n"), denoInstallCommand("1.24.0"))
+    // Without the flag, Deno refuses a release published in the last 24 hours (#611).
+    assertStringIncludes(denoInstallCommand("1.24.0"), "--minimum-dependency-age=0")
   } finally {
     await Deno.remove(dir, { recursive: true })
   }
