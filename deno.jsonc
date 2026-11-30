@@ -71,7 +71,8 @@
       // turns 132 checked files into ~20k paths and the launch fails with
       // "Argument list too long" — at the exit code, indistinguishable
       // from a type error.
-      "command": "deno check",
+      // --frozen: a check that would change deno.lock fails instead.
+      "command": "deno check --frozen",
       "description": "📘 Type-check TypeScript files"
     },
     "test": {
@@ -81,7 +82,10 @@
       // (@spy4x/server/env-age64 runs in-process) — this is for `git`
       // (worktree/gitignore fixtures), `ssh`/`rsync` (deploy tests) and
       // spawning `deno` itself (CLI integration tests).
-      "command": "deno test --allow-env --allow-run -R -W",
+      // scripts/tasks-cap.sh caps the tasks the run may start, so a fake
+      // binary that forks without end cannot freeze the machine (#645).
+      // --frozen: a run that would change deno.lock fails instead.
+      "command": "sh scripts/tasks-cap.sh deno test --frozen --allow-env --allow-run -R -W",
       "description": "🧪 Run tests"
     },
     "fix": {
