@@ -22,8 +22,8 @@ export interface BackupContext {
   serverName: string
   backupsOutputBasePath: string
   backupsPassword: string
-  ntfyUrl: string
-  ntfyAuth: string
+  ntfyUrl?: string // Optional ntfy topic URL; unset skips the ntfy report
+  ntfyAuth?: string // Optional ntfy bearer token
   stacksPath: string
   configsPath: string
   healthchecksUrl?: string // Optional healthchecks.io-style ping URL

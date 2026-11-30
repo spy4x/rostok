@@ -172,6 +172,44 @@ Deno.test("pushes never log the ntfy URL, the token, the ping URL or a response 
   }
 })
 
+Deno.test("with no ntfy settings a failed run logs that ntfy is skipped and pings only healthchecks", async () => {
+  const { calls, fetcher } = okFetch()
+  const logs = await captureLogs(async () => {
+    const reporter = new BackupReporter(context({ ntfyUrl: undefined, ntfyAuth: undefined }), {
+      fetcher,
+      sleep: noSleep,
+    })
+    await reporter.sendNotification(result(1))
+  })
+  assertEquals(calls.map((call) => call.url), [`${HC_URL}/fail`])
+  assertMatch(logs, /NTFY_URL_BACKUPS is not set, skipping ntfy notifications/)
+})
+
+Deno.test("an ntfy URL without a token pushes to the topic with no Authorization header", async () => {
+  const { calls, fetcher } = okFetch()
+  const reporter = new BackupReporter(
+    context({ ntfyAuth: undefined, healthchecksUrl: undefined }),
+    { fetcher, sleep: noSleep },
+  )
+  await captureLogs(() => reporter.sendNotification(result(1)))
+  assertEquals(calls.map((call) => call.url), [NTFY_URL])
+  assertEquals(calls[0].headers.get("Authorization"), null)
+})
+
+Deno.test("an ntfy token without a URL warns by name, never logs the token, and sends no push", async () => {
+  const { calls, fetcher } = okFetch()
+  const logs = await captureLogs(async () => {
+    const reporter = new BackupReporter(
+      context({ ntfyUrl: undefined, healthchecksUrl: undefined }),
+      { fetcher, sleep: noSleep },
+    )
+    await reporter.sendNotification(result(1))
+  })
+  assertEquals(calls, [])
+  assertMatch(logs, /NTFY_TOKEN_BACKUPS is set but NTFY_URL_BACKUPS is not/)
+  assertEquals(logs.includes(NTFY_TOKEN), false)
+})
+
 Deno.test("an unusable NTFY_URL_BACKUPS is logged without its value and skipped, not thrown", async () => {
   const { calls, fetcher } = okFetch()
   const logs = await captureLogs(async () => {

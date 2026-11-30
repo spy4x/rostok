@@ -110,15 +110,28 @@ export class BackupReporter {
     }
   }
 
-  /** Builds the ntfy client, or `null` (logged, not thrown) when the settings are unusable. */
+  /**
+   * Builds the ntfy client, or `null` (logged, not thrown) when ntfy is not set up or the settings
+   * are unusable. `NTFY_URL_BACKUPS` alone is enough: a topic open to anyone needs no token. A
+   * token without a URL is a half-done setup, so it is warned about by name. No value is logged.
+   */
   private createNtfy(options: BackupReporterOptions): NtfyClient | null {
-    if (URL.canParse(this.context.ntfyUrl) && new URL(this.context.ntfyUrl).search !== "") {
+    const { ntfyUrl, ntfyAuth } = this.context
+    if (!ntfyUrl) {
+      if (ntfyAuth) {
+        error("NTFY_TOKEN_BACKUPS is set but NTFY_URL_BACKUPS is not; skipping ntfy notifications")
+      } else {
+        log("NTFY_URL_BACKUPS is not set, skipping ntfy notifications")
+      }
+      return null
+    }
+    if (URL.canParse(ntfyUrl) && new URL(ntfyUrl).search !== "") {
       error(
         "NTFY_URL_BACKUPS has a query string, which is not supported; skipping ntfy notifications",
       )
       return null
     }
-    const config = ntfyConfigFromTopicUrl(this.context.ntfyUrl, this.context.ntfyAuth)
+    const config = ntfyConfigFromTopicUrl(ntfyUrl, ntfyAuth ?? "")
     if (!config) {
       error("NTFY_URL_BACKUPS is not a topic URL, skipping ntfy notifications")
       return null

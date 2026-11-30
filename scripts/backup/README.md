@@ -81,14 +81,16 @@ Required:
 - `SERVER_NAME` - server name, used in reports and `destName` templates
 - `PATH_BACKUPS` - where the restic repositories are written
 - `BACKUPS_PASSWORD` - password of the restic repositories
-- `NTFY_URL_BACKUPS` - ntfy topic URL for the report, such as `https://ntfy.example.com/backups`.
-  Use the final `https://` URL, with no query string: the push does not follow redirects, so a
-  URL that redirects (for example `http://` to `https://`) fails and no report arrives. A query
-  string is refused and ntfy is skipped.
-- `NTFY_TOKEN_BACKUPS` - ntfy bearer token
 
 Optional:
 
+- `NTFY_URL_BACKUPS` - ntfy topic URL for the failure and warning report, such as
+  `https://ntfy.example.com/backups`. Unset, the run logs that ntfy is skipped and sends no push.
+  Use the final `https://` URL, with no query string: the push does not follow redirects, so a
+  URL that redirects (for example `http://` to `https://`) fails and no report arrives. A query
+  string is refused and ntfy is skipped.
+- `NTFY_TOKEN_BACKUPS` - ntfy bearer token. Leave it unset for a topic anyone may publish to. Set
+  without `NTFY_URL_BACKUPS`, it is a half-done setup: the run logs a warning and sends no push.
 - `PATH_MEDIA` - media path (home server only)
 - `HEALTHCHECKS_BACKUP_URL` - healthchecks.io-style ping URL
 
