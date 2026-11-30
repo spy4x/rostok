@@ -3,8 +3,8 @@
 // tree shaped like the output of `restic restore --target <root>`.
 
 import { assertEquals, assertRejects, assertThrows } from "@std/assert"
-import { join } from "@std/path"
-import { applyRestore, literalIncludePattern, planRestore } from "./restore.ts"
+import { dirname, join } from "@std/path"
+import { applyRestore, assertRestorable, literalIncludePattern, planRestore } from "./restore.ts"
 
 /** Runs `fn` in a fresh temp folder and removes it afterwards. */
 async function withTempDir(fn: (root: string) => Promise<void>): Promise<void> {
@@ -236,6 +236,25 @@ Deno.test("restore: a folder whose own move fails gets its previous data back", 
     )
     assertEquals(await Deno.readTextFile(join(to, "db")), "live")
     assertEquals([...Deno.readDirSync(join(from, "sub"))].map((e) => e.name), ["vol"])
+  })
+})
+
+Deno.test("restore: refuses when the name for the kept live data is taken", async () => {
+  await withTempDir(async (root) => {
+    const to = join(root, "vapid.json")
+    const from = join(root, ".restore-1", to)
+    await Deno.mkdir(dirname(from), { recursive: true })
+    await Deno.writeTextFile(from, "snapshot")
+    await Deno.writeTextFile(to, "live")
+    await Deno.writeTextFile(`${to}.backup-stamp`, "older backup")
+
+    await assertRejects(
+      () => assertRestorable([{ from, to }], "stamp"),
+      Error,
+      "already exists; nothing was changed",
+    )
+    assertEquals(await Deno.readTextFile(to), "live")
+    assertEquals(await Deno.readTextFile(`${to}.backup-stamp`), "older backup")
   })
 })
 
