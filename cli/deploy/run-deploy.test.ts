@@ -326,6 +326,65 @@ Deno.test("runDeploy: a volume that contains a keepOwner folder is refused befor
   }
 })
 
+/** A local stack with one `${VOLUMES_PATH}/shared/hc` volume that its `+meta.ts` gives `owner`. */
+async function writeOwnerStack(projectDir: string, name: string, owner: string): Promise<void> {
+  const stackDir = join(projectDir, "stacks", name)
+  await Deno.mkdir(stackDir, { recursive: true })
+  await Deno.writeTextFile(
+    join(stackDir, "compose.yml"),
+    `name: \${PROJECT}\nservices:\n  ${name}:\n    image: busybox\n    volumes:\n` +
+      "      - ${VOLUMES_PATH}/shared/hc:/hc\n",
+  )
+  await Deno.writeTextFile(
+    join(stackDir, "+meta.ts"),
+    `export default { name: "${name}", description: "d", variables: [], ` +
+      `owner: { "shared/hc": "${owner}" } }\n`,
+  )
+}
+
+Deno.test("runDeploy: two stacks giving one folder different owners are refused before any remote script or sync, naming both (#522)", async () => {
+  const f = await setupRunDeployFixture()
+  try {
+    await writeOwnerStack(f.projectDir, "alpha", "999:999")
+    await writeOwnerStack(f.projectDir, "beta", "70:70")
+    await writeRunDeployServer(f.projectDir, ["alpha", "beta"])
+
+    const err = await assertRejects(
+      () => runDeploy({ cwd: f.projectDir, server: "test" }, f.io),
+      UserError,
+    )
+    assertStringIncludes(
+      err.message,
+      `stacks "alpha" and "beta" give the folder "/srv/volumes/shared/hc" different owners`,
+    )
+    assertStringIncludes(err.message, "999:999 and 70:70")
+    assertEquals(f.remote.shellScripts, [])
+    assertEquals(f.remote.rsyncCalls, [])
+  } finally {
+    await teardownRunDeployFixture(f)
+  }
+})
+
+Deno.test("runDeploy: two stacks giving one folder the same owner deploy, and the folder gets that owner (#522)", async () => {
+  const f = await setupRunDeployFixture()
+  try {
+    await writeOwnerStack(f.projectDir, "alpha", "999:999")
+    await writeOwnerStack(f.projectDir, "beta", "999:999")
+    await writeRunDeployServer(f.projectDir, ["alpha", "beta"])
+
+    await runDeploy({ cwd: f.projectDir, server: "test" }, f.io)
+
+    assert(
+      f.remote.shellScripts.some((s) =>
+        s.includes(`rostok_create_owned '/srv/volumes/shared/hc' '999:999'`)
+      ),
+      JSON.stringify(f.remote.shellScripts),
+    )
+  } finally {
+    await teardownRunDeployFixture(f)
+  }
+})
+
 Deno.test("runDeploy: a full deploy's root rsync carries --delete, excludes /stacks, and drops -u (#233)", async () => {
   const f = await setupRunDeployFixture()
   try {

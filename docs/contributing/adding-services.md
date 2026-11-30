@@ -410,6 +410,8 @@ export default {
 
 Deploy chowns the folder to that numeric `uid:gid` only when it creates
 it, and never chowns it after that, so existing data keeps its owner.
+When two stacks on one server name the same folder with different
+owners, deploy refuses and names both stacks, the folder and both owners.
 
 ---
 
