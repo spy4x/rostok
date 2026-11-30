@@ -147,6 +147,20 @@ Deno.test("llms: a malformed config.json is a UserError naming the file, never i
   })
 })
 
+for (const text of ["null", "[]"]) {
+  Deno.test(`llms: a config.json of ${text} is a UserError naming the file`, async () => {
+    await withProject(async (dir) => {
+      await writeServer(dir, "home", [], "DOMAIN=example.com\n")
+      await Deno.writeTextFile(join(dir, "servers", "home", "config.json"), text)
+      await assertRejects(
+        () => collectServices(dir, CATALOG),
+        UserError,
+        `${join("servers", "home", "config.json")} must hold a JSON object`,
+      )
+    })
+  })
+}
+
 Deno.test("llms: a server with neither .env nor .env.age fails and names rostok env decrypt", async () => {
   await withProject(async (dir) => {
     await writeServer(dir, "home", [{ name: "ntfy" }], undefined)
