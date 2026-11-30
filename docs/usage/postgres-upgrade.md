@@ -79,7 +79,7 @@ back: it renames `db-pg16-<date>` back to `db`, moves a non-empty new folder asi
 `postgres-failed-<date>`, and starts the old containers again. Running it again after a success
 prints "already upgraded" and changes nothing.
 
-From the moment it makes the new database until the row counts match, the script keeps a file
+From just before it renames `db` until the row counts match, the script keeps a file
 `${VOLUMES_PATH}/<stack>/postgres/.upgrade-incomplete`. If the script is killed so hard that it
 cannot put things back (`kill -9`, a reboot), that file stays: both a rerun of the script and
 `rostok deploy` then stop instead of using a partial database. To recover, move
