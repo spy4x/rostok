@@ -1028,13 +1028,19 @@ async function copyIfExists(src: string, dest: string): Promise<void> {
   }
 }
 
+/**
+ * Copy `src` into `dest`, leaving out every `*.age` file (#481): `configs/<app>.env.age` is the
+ * committed, encrypted copy of `configs/<app>.env`, which the server cannot read and does not
+ * need. Leaving it out of staging, rather than filtering the rsync, also lets a full deploy's
+ * `--delete` remove one an older rostok already shipped.
+ */
 async function copyDirRecursive(src: string, dest: string): Promise<void> {
   mkdirStagedSync(dest)
   for await (const entry of Deno.readDir(src)) {
     const s = join(src, entry.name)
     const d = join(dest, entry.name)
     if (entry.isDirectory) await copyDirRecursive(s, d)
-    else if (entry.isFile) await Deno.copyFile(s, d)
+    else if (entry.isFile && !entry.name.endsWith(".age")) await Deno.copyFile(s, d)
   }
 }
 

@@ -1,10 +1,15 @@
 // Tests for cli/domains-file.ts — the plaintext domain copy `rostok llms` reads without the key.
 
-import { assertEquals, assertRejects, assertStringIncludes } from "@std/assert"
+import { assert, assertEquals, assertRejects, assertStringIncludes } from "@std/assert"
 import { join } from "@std/path"
 import { generateAgeKey } from "@spy4x/server/env-age64"
 import { UserError } from "./errors.ts"
-import { DOMAINS_FILE, encryptProjectEnv, readDomains } from "./domains-file.ts"
+import {
+  DOMAINS_FILE,
+  encryptProjectEnv,
+  explainEncryptError,
+  readDomains,
+} from "./domains-file.ts"
 
 /** A temp project with an age key, `.env.root` and `servers/home/.env`; removed afterwards. */
 async function withProject(
@@ -98,4 +103,31 @@ Deno.test("domains: a copy older than the value in .env.age fails, naming the ke
     const err = await assertRejects(() => readDomains(join(serverDir, ".env"), path), UserError)
     assertStringIncludes(err.message, "NTFY_DOMAIN")
   })
+})
+
+Deno.test("encrypt: an unparseable configs/<app>.env says which file and what each line must be (#481)", async () => {
+  await withProject("DOMAIN=example.com\n", SERVER_ENV, async (dir, serverDir) => {
+    await Deno.mkdir(join(serverDir, "configs"), { recursive: true })
+    await Deno.writeTextFile(join(serverDir, "configs", "app.env"), "APP_TOKEN=s3cret\r\n")
+    await Deno.writeTextFile(join(serverDir, "configs", "web.env"), "s3cret-without-key\n")
+    const err = await assertRejects(() => encryptProjectEnv(dir), UserError)
+    assertStringIncludes(err.message, "\n  servers/home/configs/app.env: CRLF line endings")
+    assertStringIncludes(err.message, "\n  servers/home/configs/web.env: unsupported env syntax")
+    assertStringIncludes(err.message, "must be KEY=value, a # comment, or blank")
+    assertStringIncludes(err.message, "Windows line endings (CRLF)")
+    assertEquals(err.message.includes(dir), false, err.message)
+    assertEquals(err.message.includes("s3cret"), false, err.message)
+  })
+})
+
+Deno.test("encrypt: a failure that is not a parse error gets no line-format hint (#481)", () => {
+  const err = explainEncryptError(
+    new Error("env:encrypt failed for:\n/p/a.env: refusing to write through a symlink: x"),
+    "/p",
+  )
+  assert(err instanceof UserError)
+  assertEquals(
+    err.message,
+    "could not encrypt this file:\n  a.env: refusing to write through a symlink: x",
+  )
 })
