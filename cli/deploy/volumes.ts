@@ -345,7 +345,7 @@ const SUDO_FILE_FUNCTION = `rostok_file_sudo() {
 }`
 
 /** `path` normalised for comparison: doubled slashes and `.` segments dropped. */
-function pathKey(path: string): string {
+export function pathKey(path: string): string {
   return pathComponents(path).join("/")
 }
 
