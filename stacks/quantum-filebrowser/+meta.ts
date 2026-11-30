@@ -22,7 +22,7 @@ export default {
   variables: [
     {
       key: "QUANTUM_FILEBROWSER_IMAGE_TAG",
-      default: "stable",
+      default: "2.1.0-stable",
       required: false,
     },
     {
