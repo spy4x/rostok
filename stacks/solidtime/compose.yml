@@ -72,6 +72,8 @@ services:
         limits:
           memory: 512M
           cpus: "0.5"
+    security_opt:
+      - no-new-privileges:true
 
   # Renders the PDF export of reports. Its fonts come from the internet, which this network has no
   # route to, so PDFs use the fallback font.
@@ -98,17 +100,19 @@ services:
   # https://www.solidtime.io
   solidtime:
     container_name: hl-solidtime
-    image: solidtime/solidtime:${SOLIDTIME_IMAGE_TAG:-latest}
+    image: solidtime/solidtime:${SOLIDTIME_IMAGE_TAG:-0.23.0}
     # The image's files belong to uid 1000; +meta.ts gives the storage folder to the same user.
     user: "1000:1000"
     restart: unless-stopped
     # A fresh storage folder is empty: create the folders Laravel writes to, and the OAuth key pair
     # the desktop app's sign-in needs (Passport reads storage/oauth-*.key). Then the image's own
-    # start script, which runs the migrations (AUTO_DB_MIGRATE) and the web server.
+    # start script, which runs the migrations (AUTO_DB_MIGRATE) and the web server. `set -e`: a
+    # failed step stops the container instead of starting the app without its folders or keys.
     entrypoint:
       - sh
       - -c
       - |
+          set -e
           mkdir -p storage/app/public storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs
           [ -f storage/oauth-private.key ] || php artisan passport:keys
           exec start-container
@@ -151,7 +155,7 @@ services:
 
   solidtime-scheduler:
     container_name: hl-solidtime-scheduler
-    image: solidtime/solidtime:${SOLIDTIME_IMAGE_TAG:-latest}
+    image: solidtime/solidtime:${SOLIDTIME_IMAGE_TAG:-0.23.0}
     user: "1000:1000"
     restart: unless-stopped
     environment:
@@ -185,7 +189,7 @@ services:
 
   solidtime-queue:
     container_name: hl-solidtime-queue
-    image: solidtime/solidtime:${SOLIDTIME_IMAGE_TAG:-latest}
+    image: solidtime/solidtime:${SOLIDTIME_IMAGE_TAG:-0.23.0}
     user: "1000:1000"
     restart: unless-stopped
     environment:

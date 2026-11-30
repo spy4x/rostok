@@ -21,8 +21,8 @@ const DERIVED = new Map([
   ["immich/machine-learning", "${IMMICH_VERSION:-release}-cuda"],
   // solidtime runs one image three times (web, scheduler, queue), and all three must be the same
   // release.
-  ["solidtime/solidtime-scheduler", "${SOLIDTIME_IMAGE_TAG:-latest}"],
-  ["solidtime/solidtime-queue", "${SOLIDTIME_IMAGE_TAG:-latest}"],
+  ["solidtime/solidtime-scheduler", "${SOLIDTIME_IMAGE_TAG:-0.23.0}"],
+  ["solidtime/solidtime-queue", "${SOLIDTIME_IMAGE_TAG:-0.23.0}"],
 ])
 
 interface Service {

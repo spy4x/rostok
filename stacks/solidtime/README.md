@@ -24,7 +24,7 @@ fallback font.
 
 | Variable                        | Default             | Meaning                                                 |
 | ------------------------------- | ------------------- | ------------------------------------------------------- |
-| `SOLIDTIME_IMAGE_TAG`           | `latest`            | Tag of `solidtime/solidtime` (web, scheduler and queue) |
+| `SOLIDTIME_IMAGE_TAG`           | `0.23.0`            | Tag of `solidtime/solidtime` (web, scheduler and queue) |
 | `SOLIDTIME_DB_IMAGE_TAG`        | `18-alpine`         | Tag of `postgres`                                       |
 | `SOLIDTIME_GOTENBERG_IMAGE_TAG` | `8`                 | Tag of `gotenberg/gotenberg`                            |
 | `SOLIDTIME_DOMAIN`              | `time.${DOMAIN}`    | Public host                                             |
@@ -41,6 +41,11 @@ fallback font.
 
 The three solidtime containers share their settings through the `x-solidtime-environment` block
 at the top of `compose.yml`.
+
+The solidtime image is pinned to a release because the web container runs the database migrations
+on every start: an upgrade happens only when you change `SOLIDTIME_IMAGE_TAG`, after the restic
+backup and a read of the release notes. `rostok images outdated` shows newer releases. PostgreSQL
+(`18-alpine`) and Gotenberg (`8`) follow their major line, which gets fixes but no breaking change.
 
 The OAuth key pair that signs the desktop app's and the API's tokens has no variable: on its first
 start the web container runs `php artisan passport:keys`, which writes
