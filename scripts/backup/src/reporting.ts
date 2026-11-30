@@ -47,6 +47,11 @@ export function ntfyConfigFromTopicUrl(topicUrl: string, token: string): NtfyCli
   return token ? { ...config, token } : config
 }
 
+/** The backups with a warning: an `afterSuccess` hook that failed or was skipped. */
+function warnings(backups: BackupConfigState[]): BackupConfigState[] {
+  return backups.filter((b) => b.afterSuccessError)
+}
+
 export class BackupReporter {
   private healthchecks: HealthchecksClient | null
   private healthchecksStart: HealthchecksClient | null
@@ -75,13 +80,13 @@ export class BackupReporter {
   /**
    * Sends backup notifications via healthchecks and ntfy
    * Healthchecks is used for "dead man's switch" monitoring
-   * ntfy is used for direct notifications (failures only)
+   * ntfy is used for direct notifications (failures and warnings only)
    */
   async sendNotification(result: BackupResult): Promise<void> {
     await this.sendHealthchecksPing(result)
 
     const allSuccess = result.successCount === result.totalCount
-    if (allSuccess) {
+    if (allSuccess && warnings(result.backups).length === 0) {
       log("All backups successful, skipping ntfy notification")
       return
     }
@@ -200,6 +205,12 @@ export class BackupReporter {
       }
     }
 
+    const warned = warnings(backups)
+    if (warned.length > 0) {
+      message += "\nWarnings:\n"
+      for (const backup of warned) message += `- ${backup.name}: ${backup.afterSuccessError}\n`
+    }
+
     return message
   }
 
@@ -214,7 +225,8 @@ export class BackupReporter {
     const title =
       `Backup report, server "${this.context.serverName}": ${successCount}/${totalCount} (${successRate}%)`
     const pushed = await this.ntfy.notifyFailure(title, this.buildNtfyMessage(result), {
-      priority: NtfyPriority.High,
+      // Warnings alone: every backup is saved, so the push need not wake anyone.
+      priority: successCount === totalCount ? NtfyPriority.Default : NtfyPriority.High,
       tags: ["warning"],
     })
     if (pushed.ok) {
@@ -266,6 +278,12 @@ export class BackupReporter {
           message += `• ${backup.name}: ${backup.error}\n`
         }
       }
+    }
+
+    const warned = warnings(backups)
+    if (warned.length > 0) {
+      message += "\n⚠️ Warnings:\n"
+      for (const backup of warned) message += `• ${backup.name}: ${backup.afterSuccessError}\n`
     }
 
     return message

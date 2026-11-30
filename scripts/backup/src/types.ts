@@ -14,6 +14,8 @@ export type BackupConfigState = BackupConfig & {
   sizeGB?: number
   sizeError?: string
   durationMs?: number
+  /** Why the `afterSuccess` hook failed or was skipped; a warning, never a failed backup. */
+  afterSuccessError?: string
 }
 
 export interface BackupContext {

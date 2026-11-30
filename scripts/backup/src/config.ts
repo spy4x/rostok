@@ -48,6 +48,17 @@ export class BackupConfigProcessor {
       config.containers.stop = ["__compose__"]
     }
 
+    // A broken hook must not cost the backup: drop it and keep a warning for the report.
+    const hook: unknown = config.afterSuccess
+    if (
+      hook !== undefined &&
+      (!Array.isArray(hook) || hook.length === 0 || !hook.every((a) => typeof a === "string") ||
+        hook[0] === "")
+    ) {
+      delete config.afterSuccess
+      config.afterSuccessError = "afterSuccess must be a non-empty list of strings; hook skipped"
+    }
+
     return true
   }
 
