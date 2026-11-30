@@ -37,7 +37,7 @@ export default {
     },
     {
       key: "VICTORIA_METRICS_NODE_EXPORTER_IMAGE_TAG",
-      default: "latest",
+      default: "v1.13.1",
       required: false,
     },
     {

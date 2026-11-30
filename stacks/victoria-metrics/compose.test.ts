@@ -116,6 +116,32 @@ Deno.test("victoria-metrics: Grafana listens on loopback unless told otherwise",
   ])
 })
 
+Deno.test("victoria-metrics: no service but Grafana publishes a port or uses the host network", () => {
+  // Neither store asks for a password: a host port or `network_mode: host` exposes it again
+  // (spy4x/rostok#511). Grafana's loopback port is guarded by the test above.
+  for (const [name, service] of Object.entries(compose.services)) {
+    const s = service as { ports?: unknown; network_mode?: unknown }
+    if (name !== "grafana") assertEquals(s.ports, undefined, `${name}: ports`)
+    assertEquals(s.network_mode, undefined, `${name}: network_mode`)
+  }
+})
+
+Deno.test("victoria-metrics: only vmagent scrapes, so each target is stored once", () => {
+  // VictoriaMetrics loaded the same `scrape.yml`, so every sample was scraped and written twice.
+  const scrapes = (name: string) =>
+    compose.services[name].command?.filter((f) => /^--?promscrape\.config=/.test(f)) ?? []
+  for (const name of Object.keys(compose.services)) {
+    const want = name === "vmagent" ? ["-promscrape.config=/etc/vmagent/prometheus.yml"] : []
+    assertEquals(scrapes(name), want, name)
+  }
+  assertEquals(
+    compose.services.vmagent.command?.includes(
+      "-remoteWrite.url=http://hl-victoria-metrics:8428/api/v1/write",
+    ),
+    true,
+  )
+})
+
 Deno.test("victoria-metrics: vmalert reads the host rules and the server's own rule files", () => {
   const rules = compose.services.vmalert.command?.filter((f) => f.startsWith("-rule="))
   assertEquals(rules, ["-rule=/etc/vmalert/host.yml", "-rule=/etc/vmalert/extra/*.yml"])
