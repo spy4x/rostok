@@ -697,6 +697,25 @@ Deno.test("stack add refuses a stack nested under an installed project-local sta
   })
 })
 
+Deno.test("stack add refuses a stack nested under another stack of the --catalog it comes from (#265)", async () => {
+  await withTmpDir(async (dir) => {
+    const catalogDir = join(dir, "catalog")
+    await writeCatalog(catalogDir, {
+      myapp: NESTED_STACK_META("myapp"),
+      "myapp-extra": NESTED_STACK_META("myapp-extra"),
+    })
+    await seedServer(dir, "test", { PROJECT: "hl", DOMAIN: "example.com" })
+
+    const err = await assertRejects(
+      () => stackAdd("myapp-extra", "test", { cwd: dir, catalogDir, nonInteractive: true }),
+      UserError,
+    )
+    assertStringIncludes(err.message, `stack "myapp"'s "MYAPP_"`)
+    const entries = await readEnvFile(join(dir, "servers", "test", ".env"))
+    assertEquals(entries.some((e) => e.key === "MYAPP_EXTRA_SECRET"), false)
+  })
+})
+
 // #340 — IMAGE_POLICY: under `pinned`, stack add writes the exact version
 // of each variable-tagged image; under `latest` it leaves the tags as
 // they were. Registry answers come from a fake `fetch`.
