@@ -9,9 +9,12 @@ Gitea does not have yet. Gitea then pulls every mirror on its own schedule (`[mi
 DEFAULT_INTERVAL`, 8 hours unless you change it). A new GitHub repository shows up in Gitea within
 the hour, with no manual step.
 
-The script never deletes or changes a repository. A repository deleted on GitHub keeps its last
-copy in Gitea; one renamed on GitHub gets a second mirror under its new name. A Gitea repository
-that already has the same name is left alone.
+Each pass also sets a mirror's visibility to match GitHub: a repository made private on GitHub
+turns private in Gitea within the hour, and one made public turns public. That is the only change
+the script makes to an existing repository, and it never deletes one. A repository deleted on
+GitHub keeps its last copy in Gitea; one renamed on GitHub gets a second mirror under its new name.
+A Gitea repository of the same name that is not a mirror is left alone, and the log names it as
+skipped, so that repository is not mirrored until you rename one of the two.
 
 What a mirror holds: the Git data (branches and tags). Issues, pull requests, releases and wikis
 are not copied.
@@ -31,7 +34,9 @@ are not copied.
 
 No web UI and no Traefik route. The container calls the GitHub API and Gitea's API at
 `http://hl-gitea:3000` on the `proxy` network, so it skips Traefik and Authelia. Its log
-(`docker logs hl-github-mirror`) has one line per pass and names every repository that failed.
+(`docker logs hl-github-mirror`) has one line per pass and names every repository that was skipped
+or failed. Each request times out (a minute, or 15 minutes for creating a mirror, since Gitea clones
+the whole repository first), so one hung call fails that repository and the pass goes on.
 
 ## Backup
 
