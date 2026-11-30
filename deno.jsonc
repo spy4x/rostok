@@ -165,6 +165,8 @@
       "!stacks/gatus/config.yml",
       "!stacks/gatus/before.deploy.ts",
       "!stacks/gatus/after.deploy.ts",
+      "!stacks/glitchtip/+meta.ts",
+      "!stacks/glitchtip/compose.yml",
       "!stacks/vaultwarden/+meta.ts",
       "!stacks/vaultwarden/compose.yml",
       "!stacks/jellyfin/+meta.ts",
