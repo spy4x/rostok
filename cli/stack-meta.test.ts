@@ -84,6 +84,28 @@ Deno.test("validateStackMeta: rejects unsupported ${...} references in string de
   )
 })
 
+Deno.test("validateStackMeta: the unsupported-reference error names every allowed reference", () => {
+  const bad = {
+    name: "t",
+    description: "x",
+    variables: [{ key: "X", default: "${FOOBAR}" }],
+  }
+  const err = assertThrows(() => validateStackMeta(bad), Error)
+  for (
+    const ref of [
+      "${SERVER_NAME}",
+      "${DOMAIN}",
+      "${TIMEZONE}",
+      "${PUID}",
+      "${PGID}",
+      "${VOLUMES_PATH}",
+      "${PATH_<NAME>}",
+    ]
+  ) {
+    assertStringIncludes(err.message, ref)
+  }
+})
+
 Deno.test("validateStackMeta: allows ${SERVER_NAME}, ${DOMAIN}, ${TIMEZONE}, ${PUID}, ${PGID}, ${VOLUMES_PATH}, ${PATH_*} in string defaults", () => {
   const ok = {
     name: "t",
