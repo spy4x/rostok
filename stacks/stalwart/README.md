@@ -198,8 +198,8 @@ refuses RSA keys shorter than 1024 bits.
 ### Regression check after deploy
 
 Every deploy already checks that each active DKIM key of this stack's
-domains (`DOMAIN` and `STALWART_EXTRA_DOMAINS`) matches its public DNS record: `after.deploy.ts` stops Stalwart when one does not.
-To also check that sent mail carries valid signatures, run this once after
+domains (`DOMAIN` and `STALWART_EXTRA_DOMAINS`) matches its public DNS
+record: `after.deploy.ts` stops Stalwart when one does not. To also check that sent mail carries valid signatures, run this once after
 any deploy that touches DKIM.
 
 1. Look at the published keys (use your own selectors and domain):

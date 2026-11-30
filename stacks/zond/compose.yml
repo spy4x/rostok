@@ -41,5 +41,6 @@ services:
       - "traefik.http.routers.hl-zond.entrypoints=websecure"
       - "traefik.http.routers.hl-zond.tls=true"
       - "traefik.http.routers.hl-zond.tls.certresolver=myresolver"
-      # Intentionally public: no auth middleware. Only returns 200/503.
+      # Public by default: no auth middleware. A response is only 200 or 503, but /health/<target>
+      # still tells anyone which services exist and whether they are up.
       - "traefik.http.routers.hl-zond.middlewares=frame-deny@file"
