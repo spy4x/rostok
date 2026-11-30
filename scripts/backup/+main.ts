@@ -80,8 +80,8 @@ class BackupRunner {
       serverName: readEnvVar(systemEnv, "SERVER_NAME"),
       backupsOutputBasePath: absPath(readEnvVar(systemEnv, "PATH_BACKUPS"), USER),
       backupsPassword: readEnvVar(systemEnv, "BACKUPS_PASSWORD"),
-      ntfyUrl: readEnvVar(systemEnv, "NTFY_URL_BACKUPS"),
-      ntfyAuth: readEnvVar(systemEnv, "NTFY_TOKEN_BACKUPS"),
+      ntfyUrl: readEnvVar(systemEnv, "NTFY_URL_BACKUPS", { optional: true }),
+      ntfyAuth: readEnvVar(systemEnv, "NTFY_TOKEN_BACKUPS", { optional: true }),
       stacksPath: absPath(`${PATH_APPS}/stacks`, USER),
       configsPath: absPath(`${PATH_APPS}/configs/backup`, USER),
       healthchecksUrl: readEnvVar(systemEnv, "HEALTHCHECKS_BACKUP_URL", { optional: true }), // Optional
