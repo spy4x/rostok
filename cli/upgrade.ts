@@ -126,7 +126,7 @@ export async function gunzip(bytes: Uint8Array): Promise<Uint8Array> {
 /** The `deno install` line that moves a JSR install to `version` (latest when undefined). */
 export function denoInstallCommand(version?: string): string {
   const spec = version ? `jsr:@rostok/cli@${version}` : "jsr:@rostok/cli"
-  return `deno install -g -A --force -n ${NAME} ${spec}`
+  return `deno install -g -A --force --minimum-dependency-age=0 -n ${NAME} ${spec}`
 }
 
 async function download(url: string, doFetch: typeof fetch): Promise<Uint8Array> {
