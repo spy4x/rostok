@@ -546,7 +546,30 @@ async function waitForApi(): Promise<void> {
 
 // ── Entry point ───────────────────────────────────────────────────────
 
-async function main() {
+/** The I/O `main()` does, injected so a test can record it without a container. */
+export interface MainDeps {
+  apiKey: string
+  waitForApi: () => Promise<void>
+  apiSend: (method: string, path: string, body?: unknown) => Promise<void>
+  apiGet: <T>(path: string, validator: (v: unknown) => v is T) => Promise<T>
+  /** Reads configs/syncthing.yml; throws Deno.errors.NotFound when it is absent. */
+  readConfig: () => Promise<string>
+}
+
+const LIVE: MainDeps = {
+  apiKey: API_KEY,
+  waitForApi,
+  apiSend,
+  apiGet,
+  readConfig: () => Deno.readTextFile("configs/syncthing.yml"),
+}
+
+/**
+ * Sets the privacy options, then reconciles folders and devices from configs/syncthing.yml and
+ * verifies the result. Exported for tests, which pass fake `deps`.
+ */
+export async function main(deps: MainDeps = LIVE): Promise<void> {
+  const { apiKey: API_KEY, waitForApi, apiSend, apiGet } = deps
   // Loud, no-hidden-errors gate: SYNCTHING_API_KEY is mandatory.
   if (!API_KEY) {
     throw new Error(
@@ -568,11 +591,11 @@ async function main() {
 
   let text: string
   try {
-    text = await Deno.readTextFile("configs/syncthing.yml")
+    text = await deps.readConfig()
   } catch (err) {
     if (err instanceof Deno.errors.NotFound) {
       console.log("configs/syncthing.yml not found — skipping folder and device setup")
-      Deno.exit(0)
+      return
     }
     throw err
   }
