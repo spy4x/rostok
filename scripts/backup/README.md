@@ -163,6 +163,33 @@ export default backupConfig
 - `sourcePaths` - Paths to backup (use "default" for `${PATH_APPS}/.volumes/${name}`)
 - `pathsToChangeOwnership` - Paths to change ownership before backup (optional)
 - `containers.stop` - Docker containers to stop during backup (use "default" for `[name]`)
+- `afterSuccess` - A command to run after the backup succeeded, once the stopped containers run
+  again (optional). See below.
+
+### Running a command after a successful backup
+
+`afterSuccess` is the program and its arguments, as a list. The runner starts it directly, with no
+shell, so nothing in it is expanded or split; name `sh -c` yourself when you need a shell. It runs
+only when the backup succeeded, after the stopped containers were started again, and gets five
+minutes before it is killed with SIGKILL (a child it forked is not killed, but the runner stops
+waiting for it). The hook inherits the runner's whole environment, including
+`BACKUPS_PASSWORD` and `NTFY_TOKEN_BACKUPS`, so name only programs you trust. A hook that fails, cannot start or times out does not fail the
+backup, since the data is saved: it shows as a warning in the run's report (an ntfy push at default
+priority when every backup succeeded). A value that is not a non-empty list of strings is skipped
+with the same warning.
+
+A Seed-based app marks itself backed up with the upsert Seed's own backup runs, waiting for
+Postgres after the restart:
+
+```typescript
+afterSuccess: [
+  "docker", "exec", "seed-db", "sh", "-c",
+  `for i in $(seq 30); do pg_isready -q && break; sleep 2; done && ` +
+    `psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c ` +
+    `"insert into backup_status (target, succeeded_at) values ('database', now()) ` +
+    `on conflict (target) do update set succeeded_at = excluded.succeeded_at"`,
+],
+```
 
 ## Adding New Services
 
@@ -206,6 +233,7 @@ The backup script automatically discovers configs from both locations during exe
    - Perform backup with integrity checks
    - Clean up old backups (7 daily, 4 weekly, 3 monthly)
    - Restart Docker containers
+   - Run the `afterSuccess` command, if the backup succeeded
 4. **Calculate Repository Sizes** - Get disk usage for each repository
 5. **Generate Reports** - Console output and NTFY notification
 
