@@ -2,6 +2,11 @@ import { absPath, error } from "../../+lib.ts"
 import { USER, VOLUMES_PATH } from "./+lib.ts"
 import { BackupConfigState, BackupStatus } from "./types.ts"
 
+/** The stack folder of a stack's own backup config (`<stack>/backup.ts`), else undefined. */
+export function stackDirOf(fileName: string | undefined): string | undefined {
+  return fileName?.match(/^(.+)\/backup\.ts$/)?.[1]
+}
+
 export class BackupConfigProcessor {
   /**
    * Validates and normalizes a backup configuration: `normalize`, then a check
@@ -44,7 +49,17 @@ export class BackupConfigProcessor {
       config.pathsToChangeOwnership = this.getDefaultSourcePaths(config)
     }
 
+    // "default" stops the compose stack the file lives in, so only a stack's own
+    // `<stack>/backup.ts` has one. Anywhere else it would stop nothing and copy live data.
     if (config.containers?.stop === "default") {
+      if (!stackDirOf(config.fileName)) {
+        this.markConfigFailed(
+          config,
+          `${config.fileName}: containers.stop "default" works only in a stack's backup.ts; ` +
+            `list the containers to stop by name`,
+        )
+        return false
+      }
       config.containers.stop = ["__compose__"]
     }
 

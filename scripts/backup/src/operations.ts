@@ -11,6 +11,7 @@ import {
   parseUnmatchedStackContainers,
   whyCannotRebuild,
 } from "./compose-target.ts"
+import { stackDirOf } from "./config.ts"
 import { hasNonEmptyResticSubdir } from "./repo-guard.ts"
 import {
   BackupConfigState,
@@ -113,10 +114,16 @@ export class BackupOperations {
 
     // Check if using compose mode (resolved from "stop: default")
     if (config.containers.stop.length === 1 && config.containers.stop[0] === "__compose__") {
-      const stackDir = config.fileName?.match(/^(.+)\/backup\.ts$/)?.[1]
+      const stackDir = stackDirOf(config.fileName)
       if (!stackDir) {
-        // Fall through if there is no stack directory (non-stack config)
-        log(`No compose stack found for ${config.name}, skipping container management`)
+        // `normalize` rejects this; fail here too rather than copy a running app.
+        if (action === "stop") {
+          this.markBackupFailed(
+            config,
+            `No compose stack found for ${config.name}; nothing was stopped`,
+            "compose_stop",
+          )
+        }
         return
       }
       await this.manageComposeStack(stackDir, config, action)

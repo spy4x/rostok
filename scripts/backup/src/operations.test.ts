@@ -271,6 +271,15 @@ Deno.test("runs no compose command when no container of the stack is running", a
   })
 })
 
+Deno.test("fails the backup instead of copying live when a compose stop has no stack folder", async () => {
+  await withHarness({ ps: psLine(`app`, `/srv/stacks/app/compose.yml`, `/srv`) }, async (h) => {
+    const c = await h.run("stop", { ...h.config, fileName: `app.backup.ts` })
+    assertEquals(c.status, BackupStatus.ERROR)
+    assertEquals(c.errorAtStep, `compose_stop`)
+    assertEquals(h.log(), [])
+  })
+})
+
 Deno.test("uses the deployed project name even when it differs from the stack directory", async () => {
   const root = await Deno.makeTempDir()
   try {
