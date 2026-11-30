@@ -121,17 +121,27 @@ Deno.test("victoria-metrics: vmalert reads the host rules and the server's own r
   assertEquals(rules, ["-rule=/etc/vmalert/host.yml", "-rule=/etc/vmalert/extra/*.yml"])
 })
 
-Deno.test("victoria-metrics: an ntfy title falls back to the project label without a server label", () => {
+Deno.test("victoria-metrics: an ntfy title falls back to the project label", () => {
   // A Seed project ships series with `project` and no `server`, so its alerts arrived titled
   // ": ApiErrors" (spy4x/rostok#592).
   const env = (compose.services.alertmanager as { environment?: string[] }).environment ?? []
   const query = env.find((e) => e.startsWith("NTFY_TEMPLATE="))?.slice("NTFY_TEMPLATE=".length)
   const title = new URLSearchParams(query).get("t") ?? ""
   assertEquals(
-    title.startsWith(
-      "{{or (index .alerts 0).labels.server (index .alerts 0).labels.project}}: ",
-    ),
-    true,
     title,
+    "{{or (index .alerts 0).labels.server (index .alerts 0).labels.project}}: " +
+      '{{(index .alerts 0).labels.alertname}}{{if eq .status "resolved"}} resolved{{end}}',
   )
+})
+
+Deno.test("victoria-metrics: TargetDown names the project of a series", async () => {
+  // `up == 0` matches a project's own scrape jobs too, which carry `project` and no `server`.
+  const text = await Deno.readTextFile(new URL("./compose.yml", import.meta.url))
+  const rule = text.slice(
+    text.indexOf("alert: TargetDown"),
+    text.indexOf("alert: HostDiskSpaceLow"),
+  )
+  assertEquals(rule.includes('summary: "{{ or $$labels.server $$labels.project }}: '), true, rule)
+  // Two projects firing the same alert at once arrive as two pushes, each titled by its project.
+  assertEquals(text.includes("group_by: [alertname, server, project]"), true)
 })

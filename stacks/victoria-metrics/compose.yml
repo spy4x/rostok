@@ -210,7 +210,8 @@ services:
       - alerts
 
   # Alertmanager — sends vmalert's alerts to ntfy, which renders Alertmanager's webhook with the
-  # inline Go templates in NTFY_TEMPLATE: titled "<server or project>: <alert>", one summary per line.
+  # inline Go templates in NTFY_TEMPLATE: titled "<server or project>: <alert>", one summary per
+  # line.
   # With VICTORIA_METRICS_ALERT_NTFY_URL empty the alerts are kept here
   # and sent nowhere, so a server without ntfy still starts the stack.
   alertmanager:
@@ -236,7 +237,7 @@ services:
           {
             echo 'route:'
             echo '  receiver: ntfy'
-            echo '  group_by: [alertname, server]'
+            echo '  group_by: [alertname, server, project]'
             echo '  repeat_interval: 4h'
             echo 'receivers:'
             echo '  - name: ntfy'
@@ -327,7 +328,8 @@ configs:
               expr: up == 0
               for: 5m
               annotations:
-                summary: "{{ $$labels.server }}: {{ $$labels.job }} has not answered a scrape for 5 minutes"
+                # A project's own scrape jobs send `project` and no `server` (spy4x/rostok#592).
+                summary: "{{ or $$labels.server $$labels.project }}: {{ $$labels.job }} has not answered a scrape for 5 minutes"
             - alert: HostDiskSpaceLow
               expr: node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|ramfs"} / node_filesystem_size_bytes < 0.1
               for: 15m
