@@ -138,6 +138,10 @@ files; `.env` files stay on disk.
        +meta.ts marks required, and its compose.yml uses without a
        fallback, has no value in .env.root or the server .env
    └─▶ Runs each stack's before.deploy hooks locally
+   └─▶ Gives each service that mounts an inline `configs:` content a
+       `rostok.config-hash` label (in stacks/<stack>/rostok.config-hash.yml),
+       a hash of that content and the .env values it reads, so `up -d`
+       recreates exactly the services whose config changed
    └─▶ On a full deploy, stops and removes the stacks config.json no
        longer lists
    └─▶ rsyncs the files and every stack to the remote host

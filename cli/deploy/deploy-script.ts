@@ -7,6 +7,7 @@
 // embedded `"` — single quotes suppress both.
 
 import { normalizeRemotePath } from "../server-keys.ts"
+import { CONFIG_HASH_FILE } from "./config-hash.ts"
 import { runRemoteShell, shQuote, stripControlChars } from "./exec.ts"
 
 export interface StackConfig {
@@ -255,6 +256,11 @@ echo ${startMarker}
 # expansions, so \$COMPOSE_FILES arrived as ONE argument and docker compose
 # read the filename as " stacks/<stack>/compose.yml" — leading space and all.
 set -- -f ${shQuote(`stacks/${stackName}/compose.yml`)}
+# The inline-config hash labels deploy writes (config-hash.ts, #601), before
+# the per-server override so that one still has the last word.
+[ -f ${shQuote(`${pathApps}/stacks/${stackName}/${CONFIG_HASH_FILE}`)} ] && set -- "\$@" -f ${
+      shQuote(`stacks/${stackName}/${CONFIG_HASH_FILE}`)
+    }
 [ -f ${shQuote(`${pathApps}/compose-override/${stackName}.yml`)} ] && set -- "\$@" -f ${
       shQuote(`compose-override/${stackName}.yml`)
     }
