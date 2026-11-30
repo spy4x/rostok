@@ -254,7 +254,7 @@ whose logs are public. A failed run: tell the owner what failed.
 2. Woodpecker runs `check` on the tag, then the `publish` step:
    `scripts/release/+main.ts` refuses a tag that differs from
    `deno.jsonc` or `cli/version.ts`, and `deno publish` uses the
-   `JSR_TOKEN` repository secret. A failed `check` or guard publishes
+   `JSR_TOKEN` Woodpecker organisation secret. A failed `check` or guard publishes
    nothing: fix the cause in a PR, then move the tag to the new merge
    commit (`git tag -f`, `git push -f origin <tag>`). If `deno publish`
    itself failed, check jsr.io for the version first: JSR may have
@@ -281,13 +281,15 @@ commit. Woodpecker hides only the token's exact value, and the build
 logs of this public repo are public. So:
 
 - Tag only merge commits on `main`; the pipeline does not check it.
-- The jsr.io token has "publish" permission for `@rostok/cli` only,
-  and an expiry date.
-- The Woodpecker secret `JSR_TOKEN` belongs to this repository (not
-  the organisation or the server), is allowed for the `tag` event
-  only (never `push` or `pull_request`; Woodpecker preselects `push`),
-  and has no image filter (Woodpecker refuses image-filtered secrets
-  to steps that run commands).
+- The jsr.io token has "publish" permission and an expiry date. It
+  publishes for every repository that uses the secret, not only
+  `@rostok/cli`.
+- The Woodpecker secret `JSR_TOKEN` is an organisation secret of
+  `spy4x`, so the tag builds of every `spy4x` repository (ts-libs,
+  preact-components and the rest) get it, not only this one. It is
+  allowed for the `tag` event only (never `push` or `pull_request`;
+  Woodpecker preselects `push`), and has no image filter (Woodpecker
+  refuses image-filtered secrets to steps that run commands).
 - Keep the Woodpecker webhook URL secret: it carries the token that
   lets GitHub start builds.
 
