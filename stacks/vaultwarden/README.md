@@ -23,6 +23,12 @@ VAULTWARDEN_SMTP_USERNAME=noreply@example.com
 VAULTWARDEN_SMTP_PASSWORD=...
 ```
 
+The image is pinned (`VAULTWARDEN_IMAGE_TAG`); `rostok images outdated` shows newer releases.
+
+`VAULTWARDEN_INCOMPLETE_2FA_TIME_LIMIT` is in minutes (`0` turns the check off). Older versions of
+this stack wrote `3 days` into `.env`; Vaultwarden logs an error for it and uses 3. Change it
+to `3` to drop the error.
+
 ## Sign-ups
 
 Sign-ups are off by default (`VAULTWARDEN_SIGNUPS_ALLOWED=false`), so a stranger who finds the host

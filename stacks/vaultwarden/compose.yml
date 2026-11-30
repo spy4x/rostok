@@ -9,7 +9,7 @@ services:
   # Vaultwarden is a password manager which is compatible with Bitwarden clients.
   vaultwarden:
     container_name: hl-vaultwarden
-    image: vaultwarden/server:${VAULTWARDEN_IMAGE_TAG:-latest}
+    image: vaultwarden/server:${VAULTWARDEN_IMAGE_TAG:-1.37.5}
     healthcheck:
       test: ["CMD", "curl", "-sf", "http://localhost:80/"]
       interval: 30s
@@ -22,12 +22,12 @@ services:
       # - ADMIN_TOKEN=${VAULTWARDEN_ADMIN_TOKEN} # Enable admin page only while needed and disable otherwise for better security
       - SIGNUPS_ALLOWED=${VAULTWARDEN_SIGNUPS_ALLOWED:-false}
       - INVITATIONS_ALLOWED=${VAULTWARDEN_INVITATIONS_ALLOWED:-true}
-      - SHOW_PASSWORD_HINT=${VAULTWARDEN_SHOW_PASSWORD_HINT}
-      - LOGIN_RATELIMIT_MAX_BURST=${VAULTWARDEN_LOGIN_RATELIMIT_MAX_BURST}
-      - LOGIN_RATELIMIT_SECONDS=${VAULTWARDEN_LOGIN_RATELIMIT_SECONDS}
-      - INCOMPLETE_2FA_TIME_LIMIT=${VAULTWARDEN_INCOMPLETE_2FA_TIME_LIMIT}
-      - LOG_LEVEL=${VAULTWARDEN_LOG_LEVEL}
-      - EMERGENCY_ACCESS_ALLOWED=${VAULTWARDEN_EMERGENCY_ACCESS_ALLOWED}
+      - SHOW_PASSWORD_HINT=${VAULTWARDEN_SHOW_PASSWORD_HINT:-false}
+      - LOGIN_RATELIMIT_MAX_BURST=${VAULTWARDEN_LOGIN_RATELIMIT_MAX_BURST:-10}
+      - LOGIN_RATELIMIT_SECONDS=${VAULTWARDEN_LOGIN_RATELIMIT_SECONDS:-60}
+      - INCOMPLETE_2FA_TIME_LIMIT=${VAULTWARDEN_INCOMPLETE_2FA_TIME_LIMIT:-3}
+      - LOG_LEVEL=${VAULTWARDEN_LOG_LEVEL:-info}
+      - EMERGENCY_ACCESS_ALLOWED=${VAULTWARDEN_EMERGENCY_ACCESS_ALLOWED:-true}
       # SMTP configuration for email notifications
       - SMTP_HOST=${VAULTWARDEN_SMTP_HOST:-}
       - SMTP_PORT=${VAULTWARDEN_SMTP_PORT:-}
