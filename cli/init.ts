@@ -20,9 +20,17 @@ import { ageStatus, generateAgeKey } from "@spy4x/server/env-age64"
 import { isCommandOnPath } from "./shell.ts"
 import { assertInteractiveStdin } from "./prompts.ts"
 
+// The fmt block matches rostok's own, so a catalog hook copied into the project stays formatted.
 const DENO_JSONC_TEMPLATE = `{
   "imports": {
     "@rostok/cli": "jsr:@rostok/cli/lib"
+  },
+  "fmt": {
+    "lineWidth": 100,
+    "indentWidth": 2,
+    "singleQuote": false,
+    "proseWrap": "preserve",
+    "semiColons": false
   }
 }
 `

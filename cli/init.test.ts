@@ -378,3 +378,23 @@ Deno.test("initProject: backfills *.env in an old project's .gitignore", async (
     await Deno.remove(tmp, { recursive: true })
   }
 })
+
+Deno.test("initProject: a catalog hook copied into the project passes deno fmt --check", async () => {
+  const tmp = await Deno.makeTempDir({ prefix: "rostok-init-fmt-" })
+  try {
+    await initProject(tmp)
+    const hook = new URL("../stacks/gatus/after.deploy.ts", import.meta.url)
+    const dest = join(tmp, "servers", "demo", "configs", "gatus")
+    await Deno.mkdir(dest, { recursive: true })
+    await Deno.copyFile(hook, join(dest, "after.deploy.ts"))
+    const out = await new Deno.Command(Deno.execPath(), {
+      args: ["fmt", "--check", "--config", join(tmp, "deno.jsonc"), dest],
+      cwd: tmp,
+      stdout: "piped",
+      stderr: "piped",
+    }).output()
+    assertEquals(out.success, true, new TextDecoder().decode(out.stderr))
+  } finally {
+    await Deno.remove(tmp, { recursive: true })
+  }
+})
