@@ -1,0 +1,53 @@
+name: ${PROJECT}
+networks:
+  # The way in for apps on this server: a container of another stack that needs the database joins
+  # `hl-postgres` (declared `external` there) and connects to `hl-postgres:5432`. The database is
+  # never on the shared `proxy` network, so a container must join this one on purpose to reach it.
+  # Not `internal`: Docker publishes no port from a container that is only on internal networks,
+  # so POSTGRES_HOST_PORT would silently do nothing.
+  postgres:
+    name: hl-postgres
+
+services:
+  # PostgreSQL, a database of its own for a project on this server. No Traefik router: it is not a
+  # web service.
+  postgres:
+    container_name: hl-postgres
+    image: postgres:${POSTGRES_IMAGE_TAG:-18.7-alpine}
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB_NAME:-app}
+      - POSTGRES_USER=${POSTGRES_DB_USER:-app}
+      - POSTGRES_PASSWORD=${POSTGRES_DB_PASSWORD:?set POSTGRES_DB_PASSWORD}
+    volumes:
+      # Postgres 18 keeps its data in /var/lib/postgresql/<major>/docker, so the mount is the
+      # parent folder, not /var/lib/postgresql/data.
+      - ${VOLUMES_PATH}/postgres/data:/var/lib/postgresql:z
+    # Off unless POSTGRES_HOST_PORT is set; then that port on 127.0.0.1, for a script on this host.
+    # `host_ip` is fixed here, so no value of the variable can publish it on another interface.
+    # Unset, Docker still binds a random free port on 127.0.0.1 (compose cannot drop the entry).
+    ports:
+      - target: 5432
+        host_ip: 127.0.0.1
+        published: "${POSTGRES_HOST_PORT:-}"
+    networks:
+      - postgres
+    healthcheck:
+      test: [
+        "CMD",
+        "pg_isready",
+        "-U",
+        "${POSTGRES_DB_USER:-app}",
+        "-d",
+        "${POSTGRES_DB_NAME:-app}",
+      ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "1.0"
+    security_opt:
+      - no-new-privileges:true
