@@ -43,10 +43,10 @@ services:
       - /tmp
     volumes:
       # Catalog JSON — the entire source of truth for what services to
-      # render and how to look up their gatus status. Mtime-cached by
-      # oko, so editing this file picks up the change on the next request
-      # without a container restart. The deploy script syncs it from the
-      # canonical config path.
+      # render and how to look up their gatus status. A deploy replaces
+      # this file with a new one, and a single-file mount keeps showing
+      # the old one, so oko needs a restart to see the change: list the
+      # file in the stack's `watchFilesAndRestartIfChanged` (see README).
       - ${PATH_APPS}/configs/oko/config.json:/app/config.json:ro
     networks:
       - proxy
