@@ -19,10 +19,10 @@ import {
   type AgeStatus,
   ageStatus,
   decryptEnvFiles,
-  encryptEnvFiles,
   generateAgeKey,
   readAgeKey,
 } from "@spy4x/server/env-age64"
+import { encryptProjectEnv } from "../domains-file.ts"
 import { ensureAgeIgnored, ensureEnvIgnored } from "../init.ts"
 
 /**
@@ -44,7 +44,7 @@ async function safeAgeStatus(cwd: string): Promise<AgeStatus> {
 /** `rostok env encrypt` — run the encrypt task directly. */
 export const envEncryptCommand = new Command()
   .description(
-    "Encrypt every .env file of the project to its .age copy (the wizard runs this after each write).",
+    "Encrypt every .env file of the project to its .age copy, and copy its domains to domains.json (the wizard runs this after each write).",
   )
   .action(async () => {
     const cwd = Deno.cwd()
@@ -59,7 +59,7 @@ export const envEncryptCommand = new Command()
       // #480: this command encrypts configs/<app>.env, so make sure an old
       // project's .gitignore keeps the plaintext out of git.
       await ensureEnvIgnored(cwd)
-      await encryptEnvFiles(cwd)
+      await encryptProjectEnv(cwd)
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error))
       Deno.exit(1)

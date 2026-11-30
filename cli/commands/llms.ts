@@ -2,9 +2,10 @@
 //
 // For every stack in every `servers/<server>/config.json` it lists the server, the stack's
 // URLs, its catalog description and the owner's `aiNotes`, grouped by `aiCanUse`. The URLs
-// come from the stack's own `*_DOMAIN` keys in the plaintext `.env.root` and server `.env`
-// (server wins, as in compose). No other value of those files is read into the output: only
-// `*_DOMAIN` keys and the `SERVER_NAME`/`DOMAIN` they may refer to.
+// come from the stack's own `*_DOMAIN` keys in `.env.root` and the server `.env` (server wins,
+// as in compose), or, when a file is not decrypted, from the `domains.json` beside it
+// (`../domains-file.ts`), so CI can run `--check` without the age key. No other value of those
+// files is read: only `*_DOMAIN` keys and the `SERVER_NAME`/`DOMAIN` they may refer to.
 //
 //   rostok llms           # write llms.txt
 //   rostok llms --check   # fail when llms.txt is out of date; writes nothing
@@ -13,7 +14,8 @@ import { Command } from "@cliffy/command"
 import { join } from "@std/path"
 import { type CatalogEntry, loadCatalog } from "../catalog.ts"
 import { resolveReferences, type ServerContext } from "../defaults.ts"
-import { decodeEnvValue, readEnvFile } from "../env-files.ts"
+import { DOMAINS_FILE, readDomains } from "../domains-file.ts"
+import { decodeEnvValue } from "../env-files.ts"
 import { UserError } from "../errors.ts"
 import { stackKeyPrefix } from "../server-keys.ts"
 import type { StackConfig } from "../deploy/deploy-script.ts"
@@ -62,14 +64,15 @@ async function serverNames(cwd: string): Promise<string[]> {
 }
 
 /**
- * Read every stack of every server, sorted by server, then stack. Fails when a server's
- * `.env` is missing, since its URLs live there. `catalog` supplies the descriptions.
+ * Read every stack of every server, sorted by server, then stack. Fails when a server has
+ * neither `.env` nor `.env.age`, or when a domain of an undecrypted `.env.age` has no current
+ * copy in `domains.json`. `catalog` supplies the descriptions.
  */
 export async function collectServices(
   cwd: string,
   catalog: CatalogEntry[] = loadCatalog(),
 ): Promise<LlmsService[]> {
-  const rootEnv = await readEnvFile(join(cwd, ".env.root"))
+  const rootEnv = await readDomains(join(cwd, ".env.root"), join(cwd, DOMAINS_FILE)) ?? []
   const services: LlmsService[] = []
   for (const server of await serverNames(cwd)) {
     const serverDir = join(cwd, "servers", server)
@@ -77,17 +80,16 @@ export async function collectServices(
     const stacks: StackConfig[] = JSON.parse(await Deno.readTextFile(configPath)).stacks ?? []
     validateStackConfigs(stacks, configPath)
     const envPath = join(serverDir, ".env")
-    const serverEnv = await readEnvFile(envPath)
-    if (serverEnv.length === 0) {
-      throw new UserError(`${envPath} is missing or empty: run \`rostok env decrypt\` first.`)
+    const serverEnv = await readDomains(envPath, join(serverDir, DOMAINS_FILE))
+    if (serverEnv === undefined) {
+      throw new UserError(
+        `${envPath} and ${envPath}.age are both missing or empty: add the server with ` +
+          "`rostok server create` or run `rostok env decrypt`.",
+      )
     }
     // Server values win over .env.root, the way compose reads the two files.
     const env = new Map<string, string>()
-    for (const { key, value } of [...rootEnv, ...serverEnv]) {
-      if (key === "SERVER_NAME" || key === "DOMAIN" || key.endsWith("_DOMAIN")) {
-        env.set(key, decodeEnvValue(value))
-      }
-    }
+    for (const { key, value } of [...rootEnv, ...serverEnv]) env.set(key, decodeEnvValue(value))
     const ctx = {
       SERVER_NAME: env.get("SERVER_NAME") ?? server,
       DOMAIN: env.get("DOMAIN") ?? "",
@@ -175,7 +177,8 @@ export const llmsCommand = new Command()
     `Write llms.txt: which services run where, and whether AI agents may use them.
 
 Reads servers/*/config.json (aiCanUse, aiNotes) and the *_DOMAIN keys of the
-plaintext .env files. Run it from the project root after \`rostok env decrypt\`.
+.env files, or of the domains.json beside each one that is not decrypted, so it
+runs without the age key. Run it from the project root.
 
 Examples:
 
