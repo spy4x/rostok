@@ -12,6 +12,7 @@
 // gap at the source instead: reject anything outside a safe character
 // set before staging even starts.
 
+import { relative } from "@std/path"
 import { UserError } from "../errors.ts"
 import { loadCatalog } from "../catalog.ts"
 import {
@@ -31,6 +32,27 @@ function validateStackValue(value: string, field: string, configPath: string): v
       `invalid ${field} "${value}" in ${configPath}: use lowercase letters, digits, dashes ` +
         `and underscores, start with a letter or digit, at most 63 characters.`,
     )
+  }
+}
+
+/**
+ * Parse the text of a server's `config.json`. Malformed JSON is a `UserError` naming the file,
+ * relative to the project root `cwd`, and the parse error. The file's contents never reach the
+ * message: V8's "Unexpected token" error quotes the token and the input, so only its first two
+ * words are kept. The other V8 parse errors give a position and no input.
+ */
+export function parseServerConfig(
+  text: string,
+  configPath: string,
+  cwd: string,
+): { stacks?: StackConfig[] } {
+  try {
+    return JSON.parse(text)
+  } catch (err) {
+    // "Unexpected token 'x', "...input..." is not valid JSON" quotes the token and the input.
+    const reason = (err instanceof Error ? err.message : String(err))
+      .replace(/^Unexpected token .*$/s, "Unexpected token")
+    throw new UserError(`${relative(cwd, configPath)} is not valid JSON: ${reason}.`)
   }
 }
 

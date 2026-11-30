@@ -18,8 +18,7 @@ import { DOMAINS_FILE, readDomains } from "../domains-file.ts"
 import { decodeEnvValue } from "../env-files.ts"
 import { UserError } from "../errors.ts"
 import { stackKeyPrefix } from "../server-keys.ts"
-import type { StackConfig } from "../deploy/deploy-script.ts"
-import { validateStackConfigs } from "../deploy/validate-stack-config.ts"
+import { parseServerConfig, validateStackConfigs } from "../deploy/validate-stack-config.ts"
 
 /** The file `rostok llms` writes, relative to the project root. */
 export const LLMS_FILE = "llms.txt"
@@ -77,7 +76,8 @@ export async function collectServices(
   for (const server of await serverNames(cwd)) {
     const serverDir = join(cwd, "servers", server)
     const configPath = join(serverDir, "config.json")
-    const stacks: StackConfig[] = JSON.parse(await Deno.readTextFile(configPath)).stacks ?? []
+    const stacks = parseServerConfig(await Deno.readTextFile(configPath), configPath, cwd).stacks ??
+      []
     validateStackConfigs(stacks, configPath)
     const envPath = join(serverDir, ".env")
     const serverEnv = await readDomains(envPath, join(serverDir, DOMAINS_FILE))

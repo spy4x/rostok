@@ -959,6 +959,26 @@ Deno.test("runDeploy: config.json missing entirely skips stale cleanup and the r
   }
 })
 
+Deno.test("runDeploy: a malformed config.json is a UserError naming the file, never its contents, before any sync (#576)", async () => {
+  const f = await setupRunDeployFixture()
+  try {
+    await writeRunDeployServer(f.projectDir, ["alpha"])
+    await Deno.writeTextFile(
+      join(f.projectDir, "servers", "test", "config.json"),
+      `{"stacks": [hunter2-secret]}`,
+    )
+    const err = await assertRejects(
+      () => runDeploy({ cwd: f.projectDir, server: "test" }, f.io),
+      UserError,
+    )
+    assertStringIncludes(err.message, `${join("servers", "test", "config.json")} is not valid JSON`)
+    assertEquals(err.message.includes("hunter2"), false, err.message)
+    assertEquals(f.remote.rsyncCalls, [])
+  } finally {
+    await teardownRunDeployFixture(f)
+  }
+})
+
 Deno.test("runDeploy: a watched file that a later deploy no longer ships still triggers a restart (#233 point 8)", async () => {
   // Regression: the restart check used to iterate only the AFTER
   // snapshot's own keys — a file present in the BEFORE snapshot but

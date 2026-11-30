@@ -100,6 +100,53 @@ Deno.test("llms: the server .env wins over .env.root", async () => {
   })
 })
 
+Deno.test("llms: without SERVER_NAME in .env, ${SERVER_NAME} resolves to the server folder name", async () => {
+  await withProject(async (dir) => {
+    await writeServer(
+      dir,
+      "home",
+      [{ name: "ntfy" }],
+      "DOMAIN=example.com\nNTFY_DOMAIN=ntfy-${SERVER_NAME}.${DOMAIN}\n",
+    )
+    const [service] = await collectServices(dir, CATALOG)
+    assertEquals(service.urls, ["https://ntfy-home.example.com"])
+  })
+})
+
+Deno.test("llms: a quoted .env value is unquoted before it becomes a URL", async () => {
+  await withProject(async (dir) => {
+    await writeServer(dir, "home", [{ name: "ntfy" }], `NTFY_DOMAIN="ntfy.example.com"\n`)
+    const [service] = await collectServices(dir, CATALOG)
+    assertEquals(service.urls, ["https://ntfy.example.com"])
+  })
+})
+
+Deno.test("llms: multi-line aiNotes are folded onto the stack's one line", async () => {
+  await withProject(async (dir) => {
+    await writeServer(
+      dir,
+      "home",
+      [{ name: "ntfy", aiCanUse: true, aiNotes: "use topic agents\n\n## not a heading\n" }],
+      "DOMAIN=example.com\n",
+    )
+    const text = renderLlms(await collectServices(dir, CATALOG))
+    assertStringIncludes(text, "Notes: use topic agents ## not a heading\n")
+  })
+})
+
+Deno.test("llms: a malformed config.json is a UserError naming the file, never its contents", async () => {
+  await withProject(async (dir) => {
+    await writeServer(dir, "home", [], "DOMAIN=example.com\n")
+    await Deno.writeTextFile(
+      join(dir, "servers", "home", "config.json"),
+      `{"stacks": [hunter2-secret]}`,
+    )
+    const err = await assertRejects(() => collectServices(dir, CATALOG), UserError)
+    assertStringIncludes(err.message, `${join("servers", "home", "config.json")} is not valid JSON`)
+    assertEquals(err.message.includes("hunter2"), false, err.message)
+  })
+})
+
 Deno.test("llms: a server with neither .env nor .env.age fails and names rostok env decrypt", async () => {
   await withProject(async (dir) => {
     await writeServer(dir, "home", [{ name: "ntfy" }], undefined)
