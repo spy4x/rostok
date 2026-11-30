@@ -12,7 +12,12 @@ import { absPath, error, log } from "../+lib.ts"
 import { PATH_APPS, USER } from "./src/+lib.ts"
 import { BackupConfigProcessor } from "./src/config.ts"
 import { BackupOperations } from "./src/operations.ts"
-import { applyRestore, literalIncludePattern, planRestore } from "./src/restore.ts"
+import {
+  applyRestore,
+  assertRestorable,
+  literalIncludePattern,
+  planRestore,
+} from "./src/restore.ts"
 import { type BackupConfigState, BackupStatus } from "./src/types.ts"
 import { readEnvVar, systemEnv } from "@spy4x/server/config/env"
 
@@ -79,14 +84,14 @@ class RestoreRunner {
     // the folders this config names.
     const matches = planRestore(sourcePaths, snapshot.paths)
 
-    const confirm = prompt(
+    const confirmed = await askYes(
       `\nThis will restore ${config.name} from snapshot ${snapshot.id}:\n${
         matches.map(({ snapshotPath, to }) =>
           snapshotPath === to ? `  ${to}` : `  ${to}\n    from the snapshot's ${snapshotPath}`
         ).join("\n")
-      }\nData already there is kept beside it as <folder>.backup-<time>.\nType 'yes' to continue: `,
+      }\nData already there is kept beside it as <path>.backup-<time>.\nType 'yes' to continue: `,
     )
-    if (confirm?.toLowerCase() !== "yes") {
+    if (!confirmed) {
       log("Restore cancelled")
       return
     }
@@ -97,12 +102,12 @@ class RestoreRunner {
     Deno.addSignalListener("SIGINT", onInterrupt)
 
     const restoreRoots: string[] = []
+    let stopping = false
     try {
-      await this.operations.manageContainers(config, "stop")
-      this.throwIfFailed(config)
-
-      // Each folder is unpacked next to its destination: the move into place
-      // is then a rename on one disk, and the system temp folder, often
+      // Everything that can fail without touching live data runs while the
+      // service still runs: unpacking, and checking each path can be swapped.
+      // Each path is unpacked next to its destination: the move into place is
+      // then a rename on one disk, and the system temp folder, often
       // RAM-backed, never has to hold a volume.
       const moves = []
       for (const { snapshotPath, to } of matches) {
@@ -111,10 +116,18 @@ class RestoreRunner {
         restoreRoots.push(root)
         log(`Unpacking ${snapshotPath} into: ${root}`)
         await this.restoreSnapshot(repoPath, snapshot.id, snapshotPath, root)
+        // Snapshots store absolute paths, and restic recreates them under
+        // the target: only that one path is moved, never the whole tree.
         moves.push({ from: join(root, snapshotPath), to })
       }
-
       const stamp = new Date().toISOString().replace(/[:.]/g, "-")
+      await assertRestorable(moves, stamp)
+
+      // Set before the call: a stop that fails halfway has stopped some.
+      stopping = true
+      await this.operations.manageContainers(config, "stop")
+      this.throwIfFailed(config)
+
       const keptOldData = await applyRestore(moves, stamp)
       for (const path of keptOldData) log(`Previous data kept at: ${path}`)
 
@@ -123,8 +136,10 @@ class RestoreRunner {
     } finally {
       // Containers first: a failed cleanup must not leave the service down.
       // A failed stop must not hide a failed start either.
-      config.status = BackupStatus.IN_PROGRESS
-      await this.operations.manageContainers(config, "start")
+      if (stopping) {
+        config.status = BackupStatus.IN_PROGRESS
+        await this.operations.manageContainers(config, "start")
+      }
       for (const root of restoreRoots) {
         try {
           await Deno.remove(root, { recursive: true })
@@ -190,6 +205,22 @@ class RestoreRunner {
     }).output()
     if (!output.success) throw new Error(`Failed to unpack ${snapshotPath}; no data was changed`)
   }
+}
+
+/**
+ * Asks a yes/no question. A terminal gets a prompt; piped input is read up to
+ * its first line, so `echo yes | restore.ts <service>` works unattended.
+ */
+async function askYes(question: string): Promise<boolean> {
+  if (Deno.stdin.isTerminal()) return prompt(question)?.trim().toLowerCase() === "yes"
+  await Deno.stdout.write(new TextEncoder().encode(question))
+  let answer = ""
+  for await (const chunk of Deno.stdin.readable.pipeThrough(new TextDecoderStream())) {
+    answer += chunk
+    if (answer.includes("\n")) break
+  }
+  console.log()
+  return answer.split("\n")[0].trim().toLowerCase() === "yes"
 }
 
 async function isDirectory(path: string): Promise<boolean> {
