@@ -1,6 +1,7 @@
 import {
   assert,
   assertEquals,
+  assertNotEquals,
   assertRejects,
   assertStringIncludes,
   assertThrows,
@@ -709,6 +710,44 @@ Deno.test("runDeploy: hooks get the FULL config.stacks list even during a single
         JSON.stringify(errorLines)
       }`,
     )
+  } finally {
+    await teardownRunDeployFixture(f)
+  }
+})
+
+Deno.test("runDeploy: ships a config-hash file that changes with the inline config and the env it reads (#601)", async () => {
+  const f = await setupRunDeployFixture()
+  try {
+    await writeRunDeployServer(f.projectDir, ["alpha", "beta"])
+    await writeLocalStack(f.projectDir, "beta")
+    const stackDir = join(f.projectDir, "stacks", "alpha")
+    await Deno.mkdir(stackDir, { recursive: true })
+    const writeAlpha = (rule: string) =>
+      Deno.writeTextFile(
+        join(stackDir, "compose.yml"),
+        `services:\n  app:\n    image: busybox\n    configs: [rules]\n` +
+          `configs:\n  rules:\n    content: |\n      ${rule} \${RULE_LIMIT}\n`,
+      )
+    const shipped = (name: string) =>
+      Deno.readTextFile(
+        join(f.remote.root, "srv", "apps", "stacks", name, "rostok.config-hash.yml"),
+      )
+    const envPath = join(f.projectDir, "servers", "test", ".env")
+    const env = await Deno.readTextFile(envPath)
+    const deploy = async (rule: string, limit: string) => {
+      await writeAlpha(rule)
+      await Deno.writeTextFile(envPath, `${env}RULE_LIMIT=${limit}\n`)
+      await runDeploy({ cwd: f.projectDir, server: "test" }, f.io)
+      return await shipped("alpha")
+    }
+
+    const first = await deploy("temp >", "90")
+    assertStringIncludes(first, `"rostok.config-hash"`)
+    assertEquals(await deploy("temp >", "90"), first)
+    assertNotEquals(await deploy("temp >=", "90"), first)
+    assertNotEquals(await deploy("temp >", "95"), first)
+    // A stack without an inline config gets no file, so its services are left alone.
+    await assertRejects(() => shipped("beta"), Deno.errors.NotFound)
   } finally {
     await teardownRunDeployFixture(f)
   }

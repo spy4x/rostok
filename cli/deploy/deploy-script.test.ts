@@ -1,4 +1,4 @@
-import { assertEquals, assertStringIncludes } from "@std/assert"
+import { assert, assertEquals, assertStringIncludes } from "@std/assert"
 import { join } from "@std/path"
 import {
   type DeployResult,
@@ -965,6 +965,15 @@ Deno.test("generateDeployScript looks for compose overrides where the deploy put
   const script = generateDeployScript([{ name: "syncthing" }], "/apps", new Set())
   assertEquals(script.includes("[ -f '/apps/compose-override/syncthing.yml' ]"), true)
   assertEquals(script.includes("servers/syncthing/compose-override"), false)
+})
+
+Deno.test("generateDeployScript adds the inline-config hash file before the server override", () => {
+  const script = generateDeployScript([{ name: "victoria-metrics" }], "/apps", new Set())
+  const hash = script.indexOf(
+    `[ -f '/apps/stacks/victoria-metrics/rostok.config-hash.yml' ] && set -- "$@" -f 'stacks/victoria-metrics/rostok.config-hash.yml'`,
+  )
+  assert(hash > 0, "the hash file is not added to the compose files")
+  assert(hash < script.indexOf("[ -f '/apps/compose-override/victoria-metrics.yml' ]"))
 })
 
 Deno.test("generateDeployScript single-quotes PATH_APPS in every cd", () => {
