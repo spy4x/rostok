@@ -71,3 +71,28 @@ Deno.test("vaultwarden: a fresh install and an older .env both allow invitations
   assertEquals(await setting("INVITATIONS_ALLOWED", env), "true")
   assertEquals(await setting("INVITATIONS_ALLOWED", {}), "true")
 })
+
+Deno.test("vaultwarden: every setting with a +meta.ts default falls back to it in compose", async () => {
+  const compose = parse(await renderCompose("vaultwarden", {})) as Compose
+  const checked = []
+  for (const v of meta.variables) {
+    if (v.default === undefined || !v.key.startsWith("VAULTWARDEN_")) continue
+    if (v.key === "VAULTWARDEN_IMAGE_TAG" || v.key === "VAULTWARDEN_DOMAIN") continue
+    const name = v.key.slice("VAULTWARDEN_".length)
+    const line = compose.services.vaultwarden.environment.find((e) => e.startsWith(`${name}=`))
+    assertEquals(line, `${name}=${metaDefault(v.key)}`, v.key)
+    checked.push(name)
+  }
+  assertEquals(checked.length >= 6, true, `checked only ${checked.join(", ")}`)
+})
+
+Deno.test("vaultwarden: the image tag defaults to a version, in compose and +meta.ts", async () => {
+  const compose = parse(await renderCompose("vaultwarden", {})) as {
+    services: { vaultwarden: { image: string } }
+  }
+  assertEquals(
+    compose.services.vaultwarden.image,
+    `vaultwarden/server:${metaDefault("VAULTWARDEN_IMAGE_TAG")}`,
+  )
+  assertEquals(/^\d+\.\d+\.\d+$/.test(metaDefault("VAULTWARDEN_IMAGE_TAG")), true)
+})

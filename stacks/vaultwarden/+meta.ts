@@ -24,7 +24,7 @@ export default {
   variables: [
     {
       key: "VAULTWARDEN_IMAGE_TAG",
-      default: "latest",
+      default: "1.37.5",
       required: false,
     },
     {
@@ -69,7 +69,8 @@ export default {
     },
     {
       key: "VAULTWARDEN_INCOMPLETE_2FA_TIME_LIMIT",
-      default: "3 days",
+      // Minutes, as Vaultwarden reads it; 0 turns the check off.
+      default: "3",
       required: false,
     },
     {
