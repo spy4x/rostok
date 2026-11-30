@@ -328,6 +328,22 @@ const FILE_FUNCTION = `rostok_file() {
   return 1
 }`
 
+/**
+ * Shell function for a user that isn't root: test file mount `$1` with the
+ * user's own rights, then through `sudo -n` and `$rostok_sudo_file`. That
+ * script exits 3 after it printed why the file is wrong; any other failure
+ * means sudo itself refused (#267), so this prints the path and the reason
+ * instead of leaving only sudo's own "a password is required".
+ */
+const SUDO_FILE_FUNCTION = `rostok_file_sudo() {
+  [ -f "$1" ] && return 0
+  sudo -n sh -c "$rostok_sudo_file" sh "$1"
+  rostok_rc=$?
+  [ "$rostok_rc" = 0 ] && return 0
+  [ "$rostok_rc" = 3 ] || printf 'rostok: file mount %s is missing or not readable without sudo, and sudo -n failed (exit %s). Check that the file exists, or give the deploy user passwordless sudo, then deploy again\\n' "$1" "$rostok_rc" >&2
+  return 1
+}`
+
 /** `path` normalised for comparison: doubled slashes and `.` segments dropped. */
 function pathKey(path: string): string {
   return pathComponents(path).join("/")
@@ -390,12 +406,11 @@ export function generateFileMountCheckScript(
   if (!opts.needsSudo) {
     return `${FILE_FUNCTION}\n${mounts.map((p) => `rostok_file ${shQuote(p)}`).join(" &&\n")}\n`
   }
-  // The sudo script is assigned once, like the volume script's (#266), so each mount adds only
-  // its own line.
-  const head = `rostok_sudo_file=${shQuote(`${FILE_FUNCTION}\nrostok_file "$1"`)}`
-  const body = mounts
-    .map((p) => `( [ -f ${shQuote(p)} ] || sudo -n sh -c "$rostok_sudo_file" sh ${shQuote(p)} )`)
-    .join(" &&\n")
+  // The sudo script and its caller are defined once, like the volume script's (#266), so each
+  // mount adds only its own line.
+  const head = `rostok_sudo_file=${shQuote(`${FILE_FUNCTION}\nrostok_file "$1" || exit 3`)}\n` +
+    SUDO_FILE_FUNCTION
+  const body = mounts.map((p) => `rostok_file_sudo ${shQuote(p)}`).join(" &&\n")
   return `${head}\n${body}\n`
 }
 
