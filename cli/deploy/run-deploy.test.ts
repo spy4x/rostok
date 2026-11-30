@@ -838,6 +838,26 @@ Deno.test("runDeploy: deploys successfully to a fresh remote with no PATH_APPS d
   }
 })
 
+Deno.test("runDeploy: the server's configs/ gets each .env but never its .age copy (#481)", async () => {
+  const f = await setupRunDeployFixture()
+  try {
+    await writeLocalStack(f.projectDir, "alpha")
+    await writeRunDeployServer(f.projectDir, ["alpha"])
+    const configsDir = join(f.projectDir, "servers", "test", "configs", "alpha")
+    await Deno.mkdir(configsDir, { recursive: true })
+    await Deno.writeTextFile(join(configsDir, "app.env"), "APP_KEY=plain\n")
+    await Deno.writeTextFile(join(configsDir, "app.env.age"), "APP_KEY=age64:cipher\n")
+
+    await runDeploy({ cwd: f.projectDir, server: "test" }, f.io)
+
+    const remoteConfigs = join(f.remote.root, "srv", "apps", "configs", "alpha")
+    const names = [...Deno.readDirSync(remoteConfigs)].map((e) => e.name).sort()
+    assertEquals(names, ["app.env"])
+  } finally {
+    await teardownRunDeployFixture(f)
+  }
+})
+
 Deno.test("runDeploy: config.json missing entirely skips stale cleanup and the root sync's --delete, never wipes anything (#233 point 6)", async () => {
   const f = await setupRunDeployFixture()
   try {
