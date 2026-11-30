@@ -49,13 +49,20 @@ XRAY_CLIENTS='[{"id":"<uuid>","email":"alice","flow":"xtls-rprx-vision"},{"id":"
 ## Links for client apps
 
 Client apps (Happ, v2rayNG, Hiddify, Streisand) import a `vless://` link or its QR code. The link
-needs the public key, which the server derives from the private key:
+needs the public key, which follows from the private key. Run this in your rostok project; it
+pipes the key from the server's `.env` into Web Crypto and prints the public key:
 
 ```bash
-docker exec hl-xray xray x25519 -i "<XRAY_REALITY_PRIVATE_KEY>"
+sed -n 's/^XRAY_REALITY_PRIVATE_KEY=//p' servers/<server>/.env | deno eval '
+const d = (await new Response(Deno.stdin.readable).text()).replace(/[^\w-]/g, "")
+const raw = Uint8Array.from(atob(d.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0))
+const der = new Uint8Array([48, 46, 2, 1, 0, 48, 5, 6, 3, 43, 101, 110, 4, 34, 4, 32, ...raw])
+const key = await crypto.subtle.importKey("pkcs8", der, "X25519", true, ["deriveBits"])
+console.log((await crypto.subtle.exportKey("jwk", key)).x)'
 ```
 
-It prints the public key on the `Password` line. Each client's link is:
+The key travels only through the pipe, so it stays out of your shell history and the process
+list. Avoid `xray x25519 -i <key>`: that puts the key on a command line. Each client's link is:
 
 ```text
 vless://<id>@<server host>:443?type=tcp&security=reality&encryption=none&flow=xtls-rprx-vision&sni=<XRAY_REALITY_SNI>&fp=chrome&pbk=<public key>&sid=<XRAY_REALITY_SHORT_ID>#<label>
@@ -63,6 +70,18 @@ vless://<id>@<server host>:443?type=tcp&security=reality&encryption=none&flow=xt
 
 `<server host>` is any name whose DNS record points straight at the server (no CDN proxy), or its
 IP address. Send each person only their own link, and never post one publicly.
+
+## Known limit: QUIC on UDP 443
+
+The `traefik` stack turns on HTTP/3 for `websecure`, so Traefik answers QUIC on UDP 443 for every
+name, the decoy's included. A probe that sends QUIC naming the decoy gets Traefik's answer, not the
+real site's, which can tell your server apart. Traefik turns HTTP/3 on per entrypoint only, so the
+xray router cannot decline it for one name. To close the gap, do one of these:
+
+- Do not forward UDP 443 on your router, or block it in the server's firewall. Your sites still
+  work over HTTP/2.
+- Turn off HTTP/3 on the entrypoint: drop the `--entrypoints.websecure.http3` flags and the
+  `443:443/udp` port from the `traefik` stack.
 
 ## Troubleshooting
 
