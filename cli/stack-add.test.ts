@@ -987,6 +987,38 @@ Deno.test("pinned policy: a database default of 16 is never pinned to another ma
   })
 })
 
+// spy4x/rostok#471: a service built from a Dockerfile whose FROM takes its tag from a build argument.
+Deno.test("pinned policy: stack add pins the base image tag of a built service", async () => {
+  await withGatusProject({}, async (dir, catalogDir) => {
+    await Deno.writeTextFile(
+      join(catalogDir, "gatus", "compose.yml"),
+      `${GATUS_COMPOSE}  probe:
+    build:
+      context: .
+      dockerfile: Dockerfile.probe
+      args:
+        TAG: \${GATUS_PROBE_IMAGE_TAG:-latest}
+`,
+    )
+    await Deno.writeTextFile(
+      join(catalogDir, "gatus", "Dockerfile.probe"),
+      "ARG TAG=latest\nFROM ghcr.io/twin/probe:${TAG}\n",
+    )
+    const registry = fakeRegistry({
+      "ghcr.io/twin/gatus": { tags: { latest: sha("b1"), "v5.12.1": sha("b1") } },
+      "registry-1.docker.io/library/postgres": { tags: { "16": sha("e1"), "16.9": sha("e1") } },
+      "ghcr.io/twin/probe": { tags: { latest: sha("c1"), "v2.0.0": sha("c1") } },
+    })
+    await stackAdd("gatus", "home", {
+      cwd: dir,
+      catalogDir,
+      nonInteractive: true,
+      fetch: registry.fetch,
+    })
+    assertEquals((await serverEnvOf(dir)).GATUS_PROBE_IMAGE_TAG, "v2.0.0")
+  })
+})
+
 Deno.test("an invalid IMAGE_POLICY stops stack add before it writes anything", async () => {
   await withGatusProject({ rootEnv: "IMAGE_POLICY=sometimes\n" }, async (dir, catalogDir) => {
     await assertRejects(
