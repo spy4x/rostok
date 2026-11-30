@@ -154,7 +154,7 @@ Deno.test("validateDeployArgs: rejects an absolute-path server name", async () =
   }
 })
 
-Deno.test("validateDeployArgs: error when config.json is malformed JSON", async () => {
+Deno.test("validateDeployArgs: a malformed config.json names the file, never its contents", async () => {
   const tmp = await fixture()
   try {
     await Deno.mkdir(join(tmp, "servers", "home"), { recursive: true })
