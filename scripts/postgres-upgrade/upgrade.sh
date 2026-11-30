@@ -21,7 +21,7 @@ db=hl-$stack-db
 old=$volumes/$stack/db
 new=$volumes/$stack/postgres
 tmp=$db-upgrade-$$
-# Present from before the new cluster is made until its row counts match the old ones.
+# Present from before the old folder is renamed until the new one's row counts match it.
 # stacks/<stack>/before.deploy.ts reads the same path.
 marker=$new/.upgrade-incomplete
 
@@ -40,6 +40,9 @@ has_new_data() {
 if [ -e "$marker" ]; then
   previous=unknown
   read -r previous <"$marker" || true
+  [ -e "$previous" ] || [ ! -d "$old" ] || fail "an earlier run stopped before it moved the old \
+data: $old is unchanged and $marker exists. To try again, move $new away, start the old version \
+of the stack, and run this again."
   fail "an earlier run did not finish: $marker exists, so $new may hold part of the data. \
 Nothing was deleted: the old data folder is $previous. To try again, move $new away, \
 rename that folder back to $old, start the old version of the stack, and run this again."
@@ -100,7 +103,6 @@ project=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"
 apps=$(docker ps -q --filter "label=com.docker.compose.project=$project" |
   grep -v "^$(docker inspect -f '{{.Id}}' "$db" | cut -c1-12)" || true)
 
-moved=false
 done_ok=false
 rollback() {
   $done_ok && return
@@ -108,9 +110,15 @@ rollback() {
   set +e
   say "failed. Putting the old version back."
   docker rm -f "$tmp" >/dev/null 2>&1 || true
+  # Read from the folders, not a flag: a signal can land between the rename and the next line.
   # The old folder goes back first: if that fails, the new one keeps its marker, so deploy refuses.
-  if $moved && mv "$kept" "$old"; then
-    [ ! -e "$new" ] || rmdir "$new" 2>/dev/null || mv "$new" "$volumes/$stack/postgres-failed-$stamp"
+  [ -e "$old" ] || [ ! -d "$kept" ] || mv "$kept" "$old"
+  if [ -d "$old" ] && [ -e "$marker" ]; then
+    if [ "$(ls -A "$new")" = .upgrade-incomplete ]; then
+      rm -f -- "$marker" && rmdir "$new" 2>/dev/null
+    else
+      mv "$new" "$volumes/$stack/postgres-failed-$stamp"
+    fi
   fi
   docker start "$db" >/dev/null || true
   # shellcheck disable=SC2086
@@ -133,13 +141,13 @@ tail -n 5 "$dump" | grep -q 'PostgreSQL database cluster dump complete' ||
   fail "the dump in $dump is incomplete."
 
 docker stop "$db" >/dev/null
-mv "$old" "$kept"
-moved=true
-say "kept the old data folder as $kept"
-
+# The marker comes before the rename: a kill -9 between the two must not leave the old folder
+# moved away and no marker, or the deploy guard would let Postgres 18 start on an empty folder.
 # 755: the postgres user inside the container must pass through it to its own folder.
 mkdir -m 755 "$new" 2>/dev/null || chmod 755 "$new"
 printf '%s\n' "$kept" >"$marker"
+mv "$old" "$kept"
+say "kept the old data folder as $kept"
 say "starting $image on $new"
 POSTGRES_USER=$user POSTGRES_PASSWORD=$password POSTGRES_DB=$dbname \
   docker run -d --name "$tmp" --network none --pids-limit 500 \
