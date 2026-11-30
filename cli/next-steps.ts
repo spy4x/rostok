@@ -119,7 +119,8 @@ export async function buildNextSteps(input: NextStepsInput): Promise<string[]> {
     lines.push(`  rostok stack add ${name} -s ${input.serverName}`)
   }
 
-  const cfg = await readServerConfig(input.serverDir).catch(() => ({ stacks: [] }))
+  // A broken config.json only drops the deploy hint here, so the message's path base is moot.
+  const cfg = await readServerConfig(input.serverDir, input.serverDir).catch(() => ({ stacks: [] }))
   if (cfg.stacks.length > 0) {
     lines.push(`  rostok deploy ${input.serverName}`)
   } else {

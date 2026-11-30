@@ -161,12 +161,33 @@ Deno.test("validateDeployArgs: error when config.json is malformed JSON", async 
     await Deno.writeTextFile(join(tmp, "servers", "home", ".env"), "")
     await Deno.writeTextFile(
       join(tmp, "servers", "home", "config.json"),
-      "{ this is not json",
+      `{"stacks": [hunter2-secret]}`,
     )
     const result = await validateDeployArgs(tmp, "home", undefined)
     assertEquals(result.ok, false)
-    assertStringIncludes(result.error ?? "", "not valid JSON")
+    const error = result.error ?? ""
+    assertStringIncludes(error, `${join("servers", "home", "config.json")} is not valid JSON`)
+    assertEquals(error.includes("hunter2"), false, error)
   } finally {
     await Deno.remove(tmp, { recursive: true })
   }
 })
+
+for (const text of ["null", "[]"]) {
+  Deno.test(`validateDeployArgs: error naming the file when config.json is ${text}`, async () => {
+    const tmp = await fixture()
+    try {
+      await Deno.mkdir(join(tmp, "servers", "home"), { recursive: true })
+      await Deno.writeTextFile(join(tmp, "servers", "home", ".env"), "")
+      await Deno.writeTextFile(join(tmp, "servers", "home", "config.json"), text)
+      const result = await validateDeployArgs(tmp, "home", undefined)
+      assertEquals(result.ok, false)
+      assertStringIncludes(
+        result.error ?? "",
+        `${join("servers", "home", "config.json")} must hold a JSON object`,
+      )
+    } finally {
+      await Deno.remove(tmp, { recursive: true })
+    }
+  })
+}

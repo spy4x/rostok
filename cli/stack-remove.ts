@@ -164,7 +164,7 @@ export async function stackRemove(
   // no alias resolution left once the catalog can't help).
   const resolvedName = entry?.meta.name ?? stackName
 
-  const cfg = await readServerConfig(serverDir)
+  const cfg = await readServerConfig(serverDir, cwd)
   if (!cfg.stacks.some((s) => s.name === resolvedName)) {
     throw new UserError(`stack '${resolvedName}' is not installed on '${serverName}'`)
   }
