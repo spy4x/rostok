@@ -575,7 +575,13 @@ export async function runDeploy(
         readTextIfExists(join(stackDir, "compose.yml")),
         readTextIfExists(join(stagingDir, "compose-override", `${stackConfig.name}.yml`)),
       ])
-      const hashCompose = await configHashCompose(texts, stagedEnv)
+      // #600: also the single files its services bind-mount, read from
+      // staging after the hooks rendered them.
+      const hashCompose = await configHashCompose(
+        texts,
+        stagedEnv,
+        (path) => readFileIfExists(join(stackDir, path)),
+      )
       if (hashCompose) await Deno.writeTextFile(join(stackDir, CONFIG_HASH_FILE), hashCompose)
     }
 
@@ -947,6 +953,16 @@ async function realPathOrParent(path: string): Promise<string> {
     const parent = dirname(path)
     if (parent === path) return path
     return join(await realPathOrParent(parent), basename(path))
+  }
+}
+
+/** The bytes of `path`, or `undefined` when it is missing or a directory. */
+async function readFileIfExists(path: string): Promise<Uint8Array | undefined> {
+  try {
+    return await Deno.readFile(path)
+  } catch (err) {
+    if (err instanceof Deno.errors.NotFound || err instanceof Deno.errors.IsADirectory) return
+    throw err
   }
 }
 
