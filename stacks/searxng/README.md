@@ -13,9 +13,9 @@ The router uses the Traefik middleware `authelia@file` by default. An open SearX
 finds the host search through your server, and the search engines it asks then rate-limit or flag
 your server's address for everyone on it.
 
-The stack therefore needs the `authelia` stack and its middleware in a Traefik dynamic file (see
-"Protecting a service" in [the authelia README](../authelia/README.md)). Without the middleware
-Traefik drops the router and the host answers 404, so the stack fails closed. OpenWebUI is not
+The stack therefore needs the `authelia` stack on the same server; the traefik stack ships the
+middleware (see "Protecting a service" in [the authelia README](../authelia/README.md)). Without
+Authelia the host answers 500, so the stack fails closed. OpenWebUI is not
 affected: it calls `http://searxng:8080` directly, not through Traefik.
 
 To make an instance public on purpose, set `SEARXNG_MIDDLEWARES=frame-deny@file,robots-deny@file`

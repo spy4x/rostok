@@ -12,10 +12,10 @@ A test (`stacks/security-matrix.test.ts`) fails when a stack has no row here.
   containers that say `traefik.enable=true`; nothing is exposed by default. Every HTTP router also
   gets the `security-headers-base` and `compression` middlewares from the Traefik stack.
 - **Who checks the visitor.**
-  - *Authelia*: the router names the `authelia@file` middleware. No catalog stack defines that
-    middleware yet: add it to a Traefik dynamic file as the
-    [authelia README](../../stacks/authelia/README.md) shows. Until you do, Traefik drops the
-    router and the site answers 404, so it fails closed.
+  - *Authelia*: the router names the `authelia@file` middleware, which the traefik stack ships
+    (`stacks/traefik/dynamic/authelia.yml`). It asks the authelia stack about every request; on a
+    server without that stack the site answers 500, so it fails closed. See the
+    [authelia README](../../stacks/authelia/README.md).
   - *Traefik basic auth*: a password Traefik asks for before the request reaches the app.
   - *App login*: the app's own accounts. Nothing in front of it, so the app's login is the only
     lock. Marked † where the stack README does not describe the login and the row relies on the

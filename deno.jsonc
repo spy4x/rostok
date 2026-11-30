@@ -160,6 +160,7 @@
       "!stacks/traefik/before.deploy.ts",
       "!stacks/traefik/after.deploy.ts",
       "!stacks/traefik/dynamic/00-base.yml",
+      "!stacks/traefik/dynamic/authelia.yml",
       "!stacks/gatus/+meta.ts",
       "!stacks/gatus/compose.yml",
       "!stacks/gatus/config.yml",
