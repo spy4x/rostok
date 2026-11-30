@@ -35,7 +35,8 @@ Two more networks are not internal and hold no store: `alerts` (vmalert and Aler
 sends to ntfy) and `grafana` (Grafana's host port and its plugin download).
 
 To query a store from a dashboard in another stack, connect that container to the store's network
-yourself (`docker network ls` shows it as `victoria-metrics_logs` or `victoria-metrics_metrics`),
+yourself (`docker network ls` shows it as `victoria-metrics_logs` or `victoria-metrics_metrics`
+under the default project name, `victoria-metrics`; a different project name replaces that prefix),
 and only that container. Anything on it reads all the data in the store.
 
 Both stores keep data for 14 days (`--retentionPeriod=14d` in `compose.yml`). A number without a

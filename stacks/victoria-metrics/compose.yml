@@ -37,12 +37,12 @@ services:
       # A number without a unit means months.
       - "--retentionPeriod=14d"
       - "--httpListenAddr=:8428"
-      - "--promscrape.config=/etc/vmagent/prometheus.yml"
+      # No `--promscrape.config`: vmagent scrapes `scrape.yml` and writes here. Both scraping it
+      # stored every sample twice (spy4x/rostok#511).
       - "--graphiteListenAddr=:2003"
       - "--opentsdbListenAddr=:4242"
     volumes:
       - ${VOLUMES_PATH}/victoria-metrics/data:/storage:z
-      - ${PATH_APPS}/configs/victoria-metrics/scrape.yml:/etc/vmagent/prometheus.yml:ro,z
     restart: unless-stopped
     deploy:
       resources:
@@ -123,7 +123,7 @@ services:
   # Node Exporter — host-level metrics (CPU, memory, disk, network)
   node-exporter:
     container_name: hl-node-exporter
-    image: prom/node-exporter:${VICTORIA_METRICS_NODE_EXPORTER_IMAGE_TAG:-latest}
+    image: prom/node-exporter:${VICTORIA_METRICS_NODE_EXPORTER_IMAGE_TAG:-v1.13.1}
     volumes:
       - /proc:/host/proc:ro
       - /sys:/host/sys:ro
