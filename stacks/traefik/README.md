@@ -135,6 +135,31 @@ each after the new traefik stack is deployed (before that, Traefik does not know
 and switches the router off), or accept that the site relies on its own `frame-ancestors` policy
 alone. Check with `curl -sI https://<host>/ | grep -i x-frame-options`.
 
+## Access log rotation
+
+Traefik writes every request to `${VOLUMES_PATH}/traefik/logs/access.log` and never rotates it, so
+on a busy server it grows by gigabytes. Add a logrotate rule on the server, for example
+`/etc/logrotate.d/traefik` (with `VOLUMES_PATH` written out):
+
+```
+/srv/volumes/traefik/logs/access.log {
+  weekly
+  maxsize 100M
+  rotate 4
+  compress
+  delaycompress
+  missingok
+  notifempty
+  postrotate
+    docker kill --signal=USR1 hl-traefik >/dev/null 2>&1 || true
+  endscript
+}
+```
+
+`USR1` makes Traefik close and reopen its log file, so it writes to the new file and loses no
+lines. `maxsize` rotates early once the file passes 100 MB, because logrotate itself runs daily on
+most distributions. Test the rule with `sudo logrotate -d /etc/logrotate.d/traefik`.
+
 ## Resources
 
 - [Traefik Documentation](https://doc.traefik.io/traefik/)
