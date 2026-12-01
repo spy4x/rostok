@@ -19,8 +19,11 @@ A stack is **generic**. No hardcoded domains, IPs, or secrets. Any
 user can take any stack and deploy it on their own server.
 
 The CLI ships with the catalog bundled. Users see it via
-`rostok stack list`. Power users can extract the catalog and modify
-their own copy (v2 feature).
+`rostok stack list`. To change a stack, put your own copy of its
+folder in the project's `stacks/<name>/`: deploy uses that copy's
+files in place of the bundled ones, and reads `fileMounts` from its
+`+meta.ts`. `rostok stack add` still asks for variables from the
+bundled `+meta.ts`, or from the one in `--catalog <dir>`.
 
 ## Server
 
