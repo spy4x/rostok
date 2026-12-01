@@ -7,12 +7,12 @@
 //   LOCATION — the file in a local `stacks/` folder, or the URL of the
 //   file inside the installed package — never from a staging copy, with
 //   cwd = the local staging directory. The hook receives every KEY IT'S
-//   ENTITLED TO from `.env.root` and the server `.env` (parsed by
-//   rostok, no `$` expansion; compose's `$$` escape and one quote layer
-//   are decoded, #313) — see the allowlist below — plus
-//   SSH_ADDRESS, SSH_HOST, SSH_PORT, SSH_LOCAL, SSH_USER, PATH_APPS and
-//   DEPLOY_AS (SSH_HOST/SSH_PORT: #229, see the module comment further
-//   down; SSH_LOCAL: #450, in buildHookEnv).
+//   ENTITLED TO from `.env.root`, config.json `envs` and the server `.env`
+//   (parsed by rostok, no `$` expansion; compose's `$$` escape and one
+//   quote layer are decoded, #313) — see the allowlist below — plus
+//   SSH_ADDRESS, SSH_HOST, SSH_PORT, SSH_LOCAL, SSH_USER, PATH_APPS,
+//   VOLUMES_PATH (expanded, #657) and DEPLOY_AS (SSH_HOST/SSH_PORT: #229,
+//   see the module comment further down; SSH_LOCAL: #450, in buildHookEnv).
 //
 //   The compiled rostok binary has no `deno run`: it starts itself with
 //   the hidden `__run-hook <url>` subcommand instead, which imports the
@@ -166,6 +166,17 @@ export interface HookContext {
    * catalog stack and no server key still gets a warning.
    */
   installedStackNames: string[]
+  /**
+   * The config.json `envs` keys the deploy added to the staging `.env`, with their `${VAR}`
+   * filled in (#657). Compose reads them below the server `.env` and above `.env.root`, so a
+   * hook sees them in the same order, through the same allowlist.
+   */
+  stackEnvs?: Record<string, string>
+  /**
+   * VOLUMES_PATH as deploy resolved it: `${VAR}` expanded and normalised (#657). Set as a
+   * contract key, so a hook never reads the raw `.env` text as a path.
+   */
+  volumesPath?: string
 }
 
 /**
@@ -298,13 +309,18 @@ export function buildHookEnv(
   stackName: string,
   processEnv: Record<string, string>,
 ): HookEnvResult {
-  const fromFiles = { ...ctx.rootEnv, ...ctx.serverEnv }
+  const stackEnvs = ctx.stackEnvs ?? {}
+  const fromFiles = { ...ctx.rootEnv, ...stackEnvs, ...ctx.serverEnv }
   const resolved: Record<string, string> = { ...processEnv }
   const deniedWarnings: string[] = []
   const droppedByFile = new Map<string, string[]>() // file path -> dropped key names
 
   for (const [key, value] of Object.entries(fromFiles)) {
-    const source = key in ctx.serverEnv ? ctx.envPath : ctx.rootEnvPath
+    const source = key in ctx.serverEnv
+      ? ctx.envPath
+      : key in stackEnvs
+      ? "config.json envs"
+      : ctx.rootEnvPath
     if (isDeniedEnvKey(key)) {
       // The parent's own value (if any) already wins via the initial
       // spread above — only warn when this .env value would otherwise
@@ -385,6 +401,7 @@ export function buildHookEnv(
   }
   resolved.SSH_USER = ctx.sshUser
   resolved.PATH_APPS = ctx.pathApps
+  if (ctx.volumesPath) resolved.VOLUMES_PATH = ctx.volumesPath
   resolved.DEPLOY_AS = ctx.deployAs
 
   return { env: resolved, warnings }

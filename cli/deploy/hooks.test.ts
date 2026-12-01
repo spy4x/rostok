@@ -204,6 +204,32 @@ Deno.test("buildHookEnv: precedence — a parent GIT_SSH_COMMAND beats a .env on
   assertEquals(env.GIT_SSH_COMMAND, "/real/git-ssh-wrapper")
 })
 
+Deno.test("buildHookEnv: a config.json envs key reaches the hook, below the server .env and above .env.root (#657)", () => {
+  const ctx: HookContext = {
+    ...BASE_CTX,
+    rootEnv: { ...BASE_CTX.rootEnv, TEST_STACK_MODE: "root-value" },
+    stackEnvs: {
+      TEST_STACK_DB_IMAGE_TAG: "16",
+      TEST_STACK_TOKEN: "envs-value",
+      TEST_STACK_MODE: "envs-value",
+    },
+  }
+  const { env, warnings } = buildHookEnv(ctx, STACK_NAME, {})
+  assertEquals(env.TEST_STACK_DB_IMAGE_TAG, "16")
+  assertEquals(env.TEST_STACK_TOKEN, "server-value")
+  assertEquals(env.TEST_STACK_MODE, "envs-value")
+  assertEquals(warnings, [])
+})
+
+Deno.test("buildHookEnv: VOLUMES_PATH is the path deploy resolved, never the raw .env text (#657)", () => {
+  const ctx: HookContext = {
+    ...BASE_CTX,
+    serverEnv: { ...BASE_CTX.serverEnv, VOLUMES_PATH: "${BASE_PATH}/volumes" },
+    volumesPath: "/srv/volumes",
+  }
+  assertEquals(buildHookEnv(ctx, STACK_NAME, {}).env.VOLUMES_PATH, "/srv/volumes")
+})
+
 Deno.test("buildHookEnv: precedence — a .env DOMAIN beats a parent DOMAIN (allowed key)", () => {
   // #217's second precedence pass: for an ALLOWED key (a server key, or
   // the hook's own stack's prefix), the .env value is authoritative —
