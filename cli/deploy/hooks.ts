@@ -167,6 +167,12 @@ export interface HookContext {
    */
   installedStackNames: string[]
   /**
+   * The folder names in the project's `stacks/` (#475), installed or not. A folder that stays
+   * after `stack remove` still names the stack whose keys `.env` may keep, so its keys never
+   * reach a stack whose shorter prefix they also carry (see `buildHookEnv`).
+   */
+  projectStackNames?: string[]
+  /**
    * The config.json `envs` keys the deploy added to the staging `.env`, with their `${VAR}`
    * filled in (#657). Compose reads them below the server `.env` and above `.env.root`, so a
    * hook sees them in the same order, through the same allowlist.
@@ -314,6 +320,19 @@ export function buildHookEnv(
   const resolved: Record<string, string> = { ...processEnv }
   const deniedWarnings: string[] = []
   const droppedByFile = new Map<string, string[]>() // file path -> dropped key names
+  const knownStackNames = [
+    ...ctx.installedStackNames,
+    ...(ctx.projectStackNames ?? []),
+    ...CATALOG_STACK_NAMES,
+  ]
+  const ownPrefix = stackKeyPrefix(stackName)
+  // #475: deploy refuses two configured stacks whose prefixes nest (#465), but `.env` can still
+  // hold keys of a nested-name stack from before that, such as TRAEFIK_EXTRA_* next to traefik.
+  // A key carrying a longer prefix of another known stack is that stack's, never this one's.
+  const longerPrefixes = knownStackNames
+    .filter((other) => other !== stackName)
+    .map(stackKeyPrefix)
+    .filter((prefix) => prefix.length > ownPrefix.length && prefix.startsWith(ownPrefix))
 
   for (const [key, value] of Object.entries(fromFiles)) {
     const source = key in ctx.serverEnv
@@ -334,14 +353,16 @@ export function buildHookEnv(
       }
       continue
     }
-    if (!isAllowedFileEnvKey(key, stackName)) {
+    const ownedByLongerPrefix = !isServerKey(key) &&
+      longerPrefixes.some((prefix) => key.startsWith(prefix))
+    if (!isAllowedFileEnvKey(key, stackName) || ownedByLongerPrefix) {
       // #234: a key carrying another INSTALLED stack's own prefix is
       // routine — every stack's keys sit in the same server .env, and a
       // hook only ever gets its own. #256: so is one carrying a catalog
       // stack's prefix, installed or not (kept by `stack remove`). Only a
       // key matching neither (and no server key, already handled by
       // isAllowedFileEnvKey/isServerKey above) still warns.
-      const ownedByAnotherStack = [...ctx.installedStackNames, ...CATALOG_STACK_NAMES].some(
+      const ownedByAnotherStack = knownStackNames.some(
         (otherStack) => otherStack !== stackName && key.startsWith(stackKeyPrefix(otherStack)),
       )
       // IMAGE_POLICY is rostok's own setting in the same files: no hook

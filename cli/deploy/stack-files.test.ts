@@ -1,7 +1,7 @@
 import { assertEquals, assertRejects, assertStringIncludes } from "@std/assert"
 import { join } from "@std/path"
 import { UserError } from "../errors.ts"
-import { resolveStackFiles } from "./stack-files.ts"
+import { listProjectStackNames, resolveStackFiles } from "./stack-files.ts"
 
 Deno.test("resolveStackFiles: prefers <project>/stacks/<name>/ when it exists", async () => {
   const dir = await Deno.makeTempDir({ prefix: "rostok-stack-files-" })
@@ -50,6 +50,19 @@ Deno.test("resolveStackFiles: throws for a stack that is neither local nor bundl
     )
     assertStringIncludes(err.message, "ghost-stack")
     assertStringIncludes(err.message, "isn't part of the bundled catalog")
+  } finally {
+    await Deno.remove(dir, { recursive: true })
+  }
+})
+
+Deno.test("listProjectStackNames: names each folder in <project>/stacks/, skipping files", async () => {
+  const dir = await Deno.makeTempDir({ prefix: "rostok-stack-names-" })
+  try {
+    assertEquals(await listProjectStackNames(dir), [])
+    await Deno.mkdir(join(dir, "stacks", "traefik-extra"), { recursive: true })
+    await Deno.mkdir(join(dir, "stacks", "custom"))
+    await Deno.writeTextFile(join(dir, "stacks", "notes.md"), "x\n")
+    assertEquals((await listProjectStackNames(dir)).sort(), ["custom", "traefik-extra"])
   } finally {
     await Deno.remove(dir, { recursive: true })
   }
