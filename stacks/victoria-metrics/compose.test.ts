@@ -126,13 +126,47 @@ Deno.test("victoria-metrics: no service but Grafana publishes a port or uses the
   }
 })
 
+/**
+ * The `-promscrape.config` paths a compose `command` passes, in the `-flag=path` and the
+ * `-flag path` form, from a list or from a string compose splits on spaces.
+ */
+export function scrapeConfigs(command: string[] | string | undefined): string[] {
+  const args = typeof command === "string" ? command.trim().split(/\s+/) : command ?? []
+  const paths: string[] = []
+  args.forEach((arg, i) => {
+    const m = arg.match(/^--?promscrape\.config(?:=(.*))?$/)
+    if (m) paths.push(m[1] ?? args[i + 1] ?? "")
+  })
+  return paths
+}
+
+Deno.test("scrapeConfigs: reads the flag in both forms, from a list or a string", () => {
+  assertEquals(scrapeConfigs(["-promscrape.config=/a.yml", "-x=1"]), ["/a.yml"])
+  assertEquals(scrapeConfigs(["--promscrape.config", "/b.yml"]), ["/b.yml"])
+  assertEquals(scrapeConfigs("-x=1 -promscrape.config /c.yml"), ["/c.yml"])
+  assertEquals(scrapeConfigs(["-promscrape.configCheckInterval=1m"]), [])
+  assertEquals(scrapeConfigs(undefined), [])
+})
+
+Deno.test("victoria-metrics: the sample scrape.yml scrapes vmagent itself", async () => {
+  // vmagent is the only scraper: without its own metrics nothing shows that it dropped samples or
+  // fell behind on remote write.
+  const readme = await Deno.readTextFile(new URL("./README.md", import.meta.url))
+  const block = readme.slice(readme.indexOf("`scrape.yml`, the scrape targets:"))
+  const start = block.indexOf("```yaml") + 7
+  const yaml = block.slice(start, block.indexOf("```", start))
+  const scrape = parse(yaml) as {
+    scrape_configs: { job_name: string; static_configs: { targets: string[] }[] }[]
+  }
+  const job = scrape.scrape_configs.find((j) => j.job_name === "vmagent")
+  assertEquals(job?.static_configs.flatMap((c) => c.targets), ["hl-vmagent:8429"])
+})
+
 Deno.test("victoria-metrics: only vmagent scrapes, so each target is stored once", () => {
   // VictoriaMetrics loaded the same `scrape.yml`, so every sample was scraped and written twice.
-  const scrapes = (name: string) =>
-    compose.services[name].command?.filter((f) => /^--?promscrape\.config=/.test(f)) ?? []
   for (const name of Object.keys(compose.services)) {
-    const want = name === "vmagent" ? ["-promscrape.config=/etc/vmagent/prometheus.yml"] : []
-    assertEquals(scrapes(name), want, name)
+    const want = name === "vmagent" ? ["/etc/vmagent/prometheus.yml"] : []
+    assertEquals(scrapeConfigs(compose.services[name].command), want, name)
   }
   assertEquals(
     compose.services.vmagent.command?.includes(
