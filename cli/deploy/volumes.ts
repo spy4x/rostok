@@ -67,7 +67,7 @@ import { shQuote } from "./exec.ts"
 import { UserError } from "../errors.ts"
 import { pathComponents } from "../server-keys.ts"
 import { type StackMeta, validateStackMeta } from "../stack-meta.ts"
-import { loadCatalog } from "../catalog.ts"
+import { type CatalogEntry, loadCatalog } from "../catalog.ts"
 
 /**
  * Throw a UserError unless `path` is a real subfolder of `volumesPath`:
@@ -194,14 +194,17 @@ async function loadMetaList(
  * catalog's, else undefined. A local `+meta.ts` that fails to load falls
  * back to the catalog's with a warning, or throws a UserError for a stack
  * the catalog doesn't know. `field` names what the caller reads from it,
- * for those two messages.
+ * for those two messages. `catalog` replaces the bundled catalog, for a
+ * caller given a `--catalog` override.
  */
 export async function loadDeployMeta(
   stackName: string,
   files: Map<string, string>,
   field: string,
+  catalog?: CatalogEntry[],
 ): Promise<StackMeta | undefined> {
-  const bundled = loadCatalog().find((e) => e.name === stackName)?.meta
+  const bundled = (catalog ?? loadCatalog()).find((e) => e.name === stackName)?.meta
+  const catalogLabel = catalog ? "the catalog's" : "the bundled catalog's"
   const metaUrl = files.get("+meta.ts")
   if (!metaUrl) return bundled
   try {
@@ -217,7 +220,7 @@ export async function loadDeployMeta(
     }
     console.warn(
       `Warning: could not load stacks/${stackName}/+meta.ts (${reason}); ` +
-        `using the bundled catalog's ${field} for ${stackName} instead. ${META_IMPORT_HINT}`,
+        `using ${catalogLabel} ${field} for ${stackName} instead. ${META_IMPORT_HINT}`,
     )
     return bundled
   }
