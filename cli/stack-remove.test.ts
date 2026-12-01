@@ -704,3 +704,127 @@ Deno.test("stack remove --drop-env: a key a still-installed local stack declares
     assertEquals(entries.some((e) => e.key === "LIBRESPEED_PASSWORD"), true)
   })
 })
+
+// #521 — the requires check, a local meta that overrides the catalog's,
+// one that fails to load, and a symlinked one.
+
+/** Run `fn` with console.log and console.warn captured into one list. */
+async function captureOutput<T>(fn: () => Promise<T>): Promise<{ result: T; lines: string[] }> {
+  const lines: string[] = []
+  const { log, warn } = console
+  console.log = console.warn = (...args: unknown[]) => lines.push(args.join(" "))
+  try {
+    return { result: await fn(), lines }
+  } finally {
+    console.log = log
+    console.warn = warn
+  }
+}
+
+Deno.test("stack remove: refuses to remove a stack a local stack requires", async () => {
+  await withTmpDir(async (dir) => {
+    const catalogDir = join(dir, "catalog")
+    await writeLibrespeedCatalog(catalogDir)
+    await seedServer(dir, "home", { DOMAIN: "example.com" })
+    await Deno.mkdir(join(dir, "stacks", "speedui"), { recursive: true })
+    await Deno.writeTextFile(
+      join(dir, "stacks", "speedui", "+meta.ts"),
+      `export default { name: "speedui", description: "local", requires: ["librespeed"], ` +
+        `variables: [] }\n`,
+    )
+    await installByHand(dir, ["librespeed", "speedui"])
+
+    const err = await assertRejects(
+      () => stackRemove("librespeed", "home", { cwd: dir, catalogDir, dropEnv: true }),
+      UserError,
+    )
+    assertStringIncludes(err.message, "required by speedui")
+    assertStringIncludes(err.message, "--force")
+    const cfg = await readServerConfig(join(dir, "servers", "home"))
+    assertEquals(cfg.stacks.map((s) => s.name), ["librespeed", "speedui"])
+  })
+})
+
+Deno.test("stack remove --drop-env: a local +meta.ts overrides the catalog's", async () => {
+  await withTmpDir(async (dir) => {
+    const catalogDir = join(dir, "catalog")
+    await writeLibrespeedCatalog(catalogDir)
+    await seedServer(dir, "home", {
+      DOMAIN: "example.com",
+      LIBRESPEED_PASSWORD: "s",
+      LIBRESPEED_DOMAIN: "speed.example.com",
+    })
+    await writeLocalStack(dir, "librespeed", ["LIBRESPEED_DOMAIN"])
+    await installByHand(dir, ["librespeed"])
+
+    const result = await stackRemove("librespeed", "home", { cwd: dir, catalogDir, dropEnv: true })
+    assertEquals(result.droppedKeys, ["LIBRESPEED_DOMAIN"])
+  })
+})
+
+Deno.test("stack remove --drop-env: a symlinked local +meta.ts is skipped, like deploy skips it", async () => {
+  await withTmpDir(async (dir) => {
+    const catalogDir = join(dir, "catalog")
+    await writeLibrespeedCatalog(catalogDir)
+    await seedServer(dir, "home", {
+      DOMAIN: "example.com",
+      LIBRESPEED_PASSWORD: "s",
+      LIBRESPEED_DOMAIN: "speed.example.com",
+    })
+    await writeLocalStack(dir, "elsewhere", ["LIBRESPEED_DOMAIN"])
+    await Deno.mkdir(join(dir, "stacks", "librespeed"))
+    await Deno.symlink(
+      join(dir, "stacks", "elsewhere", "+meta.ts"),
+      join(dir, "stacks", "librespeed", "+meta.ts"),
+    )
+    await installByHand(dir, ["librespeed"])
+
+    const result = await stackRemove("librespeed", "home", { cwd: dir, catalogDir, dropEnv: true })
+    assertEquals(result.droppedKeys.sort(), ["LIBRESPEED_DOMAIN", "LIBRESPEED_PASSWORD"])
+  })
+})
+
+Deno.test("stack remove: a local +meta.ts that fails to load says so and skips env cleanup", async () => {
+  await withTmpDir(async (dir) => {
+    const catalogDir = join(dir, "catalog")
+    await writeLibrespeedCatalog(catalogDir)
+    await seedServer(dir, "home", { DOMAIN: "example.com", GHOSTSTACK_KEY: "k" })
+    await Deno.mkdir(join(dir, "stacks", "ghoststack"), { recursive: true })
+    await Deno.writeTextFile(join(dir, "stacks", "ghoststack", "+meta.ts"), "export default {\n")
+    await installByHand(dir, ["ghoststack"])
+
+    const { result, lines } = await captureOutput(() =>
+      stackRemove("ghoststack", "home", { cwd: dir, catalogDir, dropEnv: true })
+    )
+    assertEquals(result.envCleanupSkipped, true)
+    const out = lines.join("\n")
+    assertStringIncludes(out, "could not load stacks/ghoststack/+meta.ts to read its env keys")
+    assertEquals(out.includes("isn't in the catalog"), false)
+    const cfg = await readServerConfig(join(dir, "servers", "home"))
+    assertEquals(cfg.stacks, [])
+    const keys = (await readEnvFile(join(dir, "servers", "home", ".env"))).map((e) => e.key)
+    assertEquals(keys.sort(), ["DOMAIN", "GHOSTSTACK_KEY"])
+  })
+})
+
+Deno.test("stack remove --drop-env: a local +meta.ts that fails to load falls back to the --catalog one", async () => {
+  await withTmpDir(async (dir) => {
+    const catalogDir = join(dir, "catalog")
+    await Deno.mkdir(join(catalogDir, "speedy"), { recursive: true })
+    await Deno.writeTextFile(
+      join(catalogDir, "speedy", "+meta.ts"),
+      `export default { name: "speedy", description: "fixture", ` +
+        `variables: [{ key: "SPEEDY_KEY", default: "x", required: true }] }\n`,
+    )
+    await seedServer(dir, "home", { DOMAIN: "example.com", SPEEDY_KEY: "k" })
+    await Deno.mkdir(join(dir, "stacks", "speedy"), { recursive: true })
+    await Deno.writeTextFile(join(dir, "stacks", "speedy", "+meta.ts"), "export default {\n")
+    await installByHand(dir, ["speedy"])
+
+    const { result, lines } = await captureOutput(() =>
+      stackRemove("speedy", "home", { cwd: dir, catalogDir, dropEnv: true })
+    )
+    assertEquals(result.droppedKeys, ["SPEEDY_KEY"])
+    assertStringIncludes(lines.join("\n"), "using the catalog's env keys for speedy")
+  })
+})

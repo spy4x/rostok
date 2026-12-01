@@ -43,7 +43,6 @@
 // guessing by prefix could delete another stack's key.
 
 import { join, toFileUrl } from "@std/path"
-import { exists } from "@std/fs"
 import { reencryptAfterWrite } from "./reencrypt.ts"
 import { readEnvFile, writeEnvFilePreservingFormat } from "./env-files.ts"
 import { type CatalogEntry, findStack, StackNotFoundError } from "./catalog.ts"
@@ -110,30 +109,51 @@ function tryFindStack(catalog: CatalogEntry[], stackName: string): CatalogEntry 
   }
 }
 
+/** What `stackMetaFor` found: the meta, or why a local `+meta.ts` failed to load. */
+interface MetaLookup {
+  meta?: StackMeta
+  loadError?: string
+}
+
 /**
- * The `+meta.ts` that says which env keys `name` owns: the project's own
- * `stacks/<name>/+meta.ts` when it exists (#269), loaded by deploy's
- * `loadDeployMeta`, else `catalog`'s entry, else undefined. A local one
- * that fails to load, for a stack no catalog knows, warns and counts as
- * no `+meta.ts`, so the stack can still be removed.
+ * The `+meta.ts` stack remove reads for `name`: the project's own
+ * `stacks/<name>/+meta.ts` when it is a regular file (#269; a symlink is
+ * skipped, as deploy's `collectLocalFiles` skips it), loaded by deploy's
+ * `loadDeployMeta` with `catalog` as its fallback, else `catalog`'s
+ * entry, else nothing. A local one that fails to load, for a stack no
+ * catalog knows, returns the error instead of throwing, so the stack can
+ * still be removed. `field` names what the caller reads, for that error.
  */
 async function stackMetaFor(
   cwd: string,
   catalog: CatalogEntry[],
   name: string,
-): Promise<StackMeta | undefined> {
+  field: string,
+): Promise<MetaLookup> {
   const metaPath = join(cwd, "stacks", name, "+meta.ts")
-  if (await exists(metaPath, { isFile: true })) {
+  const isLocal = await Deno.lstat(metaPath).then((s) => s.isFile).catch(() => false)
+  if (isLocal) {
     const files = new Map([["+meta.ts", toFileUrl(metaPath).href]])
     try {
-      return await loadDeployMeta(name, files, "env keys")
+      return { meta: await loadDeployMeta(name, files, field, catalog) }
     } catch (err) {
       if (!(err instanceof UserError)) throw err
-      console.warn(`Warning: ${err.message}`)
-      return undefined
+      return { loadError: err.message }
     }
   }
-  return tryFindStack(catalog, name)?.meta
+  return { meta: tryFindStack(catalog, name)?.meta }
+}
+
+/** `stackMetaFor`'s meta, warning and returning undefined when it failed to load. */
+async function otherStackMeta(
+  cwd: string,
+  catalog: CatalogEntry[],
+  name: string,
+  field: string,
+): Promise<StackMeta | undefined> {
+  const { meta, loadError } = await stackMetaFor(cwd, catalog, name, field)
+  if (loadError) console.warn(`Warning: ${loadError}`)
+  return meta
 }
 
 /**
@@ -170,17 +190,17 @@ export async function stackRemove(
   }
 
   // #225 — refuse when another still-installed stack `requires` this
-  // one, naming the dependent(s), unless --force. A dependent whose own
-  // `+meta.ts` can't be resolved is skipped rather than crashing the
-  // removal — there's nothing to name it by anyway. Works whether or
+  // one, naming the dependent(s), unless --force. Each dependent's meta
+  // comes from `stackMetaFor`, so a local stack's `requires` counts (#521).
+  // A dependent whose own `+meta.ts` can't be resolved is skipped rather
+  // than crashing the removal — there's nothing to name it by anyway. Works whether or
   // not `entry` itself resolved, since `requires` graphs reference
   // `resolvedName` either way.
   const dependents: string[] = []
   for (const installed of cfg.stacks) {
     if (installed.name === resolvedName) continue
-    const depEntry = tryFindStack(catalog, installed.name)
-    if (!depEntry) continue
-    if ((depEntry.meta.requires ?? []).includes(resolvedName)) {
+    const depMeta = await otherStackMeta(cwd, catalog, installed.name, "requires")
+    if ((depMeta?.requires ?? []).includes(resolvedName)) {
       dependents.push(installed.name)
     }
   }
@@ -201,7 +221,7 @@ export async function stackRemove(
     keptOwnKeys: [],
   }
 
-  const meta = await stackMetaFor(cwd, catalog, resolvedName)
+  const { meta, loadError } = await stackMetaFor(cwd, catalog, resolvedName, "env keys")
   if (!meta) {
     // No `+meta.ts` left to say which env keys are this stack's own —
     // guessing by prefix could delete another stack's key, so env
@@ -210,10 +230,12 @@ export async function stackRemove(
     // encryptEnvFiles to do — config.json isn't something it touches.
     await writeConfig(serverDir, cfg, remainingStacks)
     result.envCleanupSkipped = true
+    const why = loadError
+      ? `rostok: ${loadError} Removed '${resolvedName}' from`
+      : `rostok: '${resolvedName}' isn't in the catalog or stacks/${resolvedName}/ — removed it from`
     console.log(
-      `rostok: '${resolvedName}' isn't in the catalog or stacks/${resolvedName}/ — removed it from ` +
-        `${serverName}'s config.json, but left its values in servers/${serverName}/.env alone ` +
-        `(no +meta.ts left to say which keys are its own). Remove them by hand if you no ` +
+      `${why} ${serverName}'s config.json, but left its values in servers/${serverName}/.env ` +
+        `alone (no +meta.ts to say which keys are its own). Remove them by hand if you no ` +
         `longer need them.`,
     )
     return result
@@ -228,7 +250,7 @@ export async function stackRemove(
   )
   const otherDeclaredKeys = new Set<string>()
   for (const installed of remainingStacks) {
-    const otherMeta = await stackMetaFor(cwd, catalog, installed.name)
+    const otherMeta = await otherStackMeta(cwd, catalog, installed.name, "env keys")
     if (!otherMeta) continue
     for (const v of otherMeta.variables) {
       otherDeclaredKeys.add(normalizeVariableSpec(v).key)
