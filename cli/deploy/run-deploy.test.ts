@@ -1464,6 +1464,62 @@ Deno.test("runDeploy: a deploy with no stacks creates the proxy network (#449)",
   }
 })
 
+Deno.test("runDeploy: a compose file whose include points back to itself is read once and the deploy finishes (#455)", async () => {
+  const f = await setupRunDeployFixture()
+  // A loop would never end: the deadline turns it into a failure instead of a hung test.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await writeLocalStack(f.projectDir, "alpha")
+    const stackDir = join(f.projectDir, "stacks", "alpha")
+    await Deno.writeTextFile(
+      join(stackDir, "compose.yml"),
+      "name: ${PROJECT}\ninclude:\n  - compose.yml\n  - web.yml\n",
+    )
+    await Deno.writeTextFile(
+      join(stackDir, "web.yml"),
+      "include:\n  - ./compose.yml\nnetworks:\n  proxy:\n    external: true\n" +
+        "services:\n  alpha:\n    image: busybox\n",
+    )
+    await writeRunDeployServer(f.projectDir, ["alpha"])
+
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("the include loop never ended")), 20_000)
+    })
+    await Promise.race([runDeploy({ cwd: f.projectDir, server: "test" }, f.io), deadline])
+    assert(f.remote.calls.includes("network"), "expected the proxy network step")
+  } finally {
+    clearTimeout(timer)
+    await teardownRunDeployFixture(f)
+  }
+})
+
+Deno.test("runDeploy: a remote https include is skipped, never read as a local path (#455)", async () => {
+  const f = await setupRunDeployFixture()
+  try {
+    await writeLocalStack(f.projectDir, "alpha")
+    const stackDir = join(f.projectDir, "stacks", "alpha")
+    await Deno.writeTextFile(
+      join(stackDir, "compose.yml"),
+      "name: ${PROJECT}\ninclude:\n  - https://example.com/net.yml\n" +
+        "services:\n  alpha:\n    image: busybox\n    network_mode: host\n",
+    )
+    // Where the remote reference would land if it were resolved as a local path: a file that
+    // names the proxy network, so reading it would create the network.
+    await Deno.mkdir(join(stackDir, "https:", "example.com"), { recursive: true })
+    await Deno.writeTextFile(
+      join(stackDir, "https:", "example.com", "net.yml"),
+      "networks:\n  proxy:\n    external: true\n",
+    )
+    await writeRunDeployServer(f.projectDir, ["alpha"])
+
+    await runDeploy({ cwd: f.projectDir, server: "test" }, f.io)
+    assert(f.remote.calls.includes("deploy-script"))
+    assertEquals(f.remote.shellScripts.filter((s) => s.includes("docker network")), [])
+  } finally {
+    await teardownRunDeployFixture(f)
+  }
+})
+
 Deno.test("namesProxyNetwork: every way a compose file names the network counts, a comment or a longer name does not (#310)", () => {
   for (
     const line of [
