@@ -30,8 +30,9 @@ version before 28.0.0, update it first.
 
 If you pinned the database tag (`GITEA_DB_IMAGE_TAG`, `UMAMI_DB_IMAGE_TAG` or
 `CALDIY_DB_IMAGE_TAG`, as `IMAGE_POLICY=pinned` does), set it to an 18 tag such as `18-alpine`, or
-remove it to use the default, before you deploy. `rostok deploy` stops while it names Postgres 17
-or older: that image would start a second, empty database next to the moved data.
+remove it to use the default, before you deploy. This holds for the server `.env` and for the
+stack's `envs` in `config.json` alike. `rostok deploy` stops while it names Postgres 17 or older:
+that image would start a second, empty database next to the moved data.
 
 ## Upgrade an existing install
 
@@ -72,7 +73,10 @@ deployed the new rostok yet, or the deploy stopped with the message above).
    name as the old one and no network, on the new folder, and restores the dump into it.
 6. Fails if the restore reported an error other than "role/database already exists" (the new
    server makes both from the same settings), or if any table's row count differs.
-7. Stops the temporary container. The app stays stopped until `rostok deploy`.
+7. Sets the app user's password again, so Postgres 18 stores it as `scram-sha-256`. The dump
+   carries the old server's stored password, and an old `md5` one would be refused by the new
+   server's login rule.
+8. Stops the temporary container. The app stays stopped until `rostok deploy`.
 
 If any step fails, or the script is stopped (Ctrl-C, a dropped SSH session), it puts everything
 back: it renames `db-pg16-<date>` back to `db`, moves a non-empty new folder aside as
@@ -85,6 +89,11 @@ cannot put things back (`kill -9`, a reboot), that file stays: both a rerun of t
 `rostok deploy` then stop instead of using a partial database. To recover, move
 `${VOLUMES_PATH}/<stack>/postgres` away, rename `db-pg16-<date>` (the file names it) back to `db`,
 start the old version of the stack (`docker start` its containers), and run the script again.
+
+While the app containers are stopped, the script lists them in
+`${VOLUMES_PATH}/<stack>/.upgrade-stopped-apps`. A script killed before it could start them again
+leaves that file, and the next run prints the containers and the `docker start` command for them.
+A rerun that gets past its checks and then fails starts them too.
 
 Set `PG_UPGRADE_IMAGE` to use another Postgres 18 image, for example a pinned
 `postgres:18.1-alpine`.
