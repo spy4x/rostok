@@ -117,6 +117,9 @@ node-exporter, cAdvisor and promtail mount host-system paths without `:z` and ru
 - `hl-node-exporter:9100` — host-level metrics
 - `hl-cadvisor:8080` — container-level metrics
 - `hl-victoria-metrics:8428` — VM self-metrics
+- `hl-vmagent:8429` — vmagent's own metrics: dropped samples and the remote-write queue of the
+  only scraper. A server set up before this line was added needs the `vmagent` job added to its
+  `scrape.yml` by hand.
 
 vmagent reaches only the `metrics` network, so a target in another stack is out of its reach
 until you connect `hl-vmagent` to that stack's network.
@@ -158,6 +161,10 @@ scrape_configs:
   - job_name: victoria-metrics
     static_configs:
       - targets: ["hl-victoria-metrics:8428"]
+        labels: { server: "<server>" }
+  - job_name: vmagent
+    static_configs:
+      - targets: ["hl-vmagent:8429"]
         labels: { server: "<server>" }
 ```
 

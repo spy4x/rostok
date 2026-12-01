@@ -273,7 +273,7 @@ export function createGuard(config: GuardConfig): (request: Request) => Promise<
    * Whether upstream answers an `initialize` with a result within the health timeout. A guard
    * that answers while upstream hangs hid an outage for seven days (spy4x/rostok#575).
    */
-  async function upstreamAnswers(): Promise<boolean> {
+  async function probeUpstream(): Promise<boolean> {
     try {
       const response = await upstreamFetch(config.upstream, {
         method: "POST",
@@ -285,10 +285,27 @@ export function createGuard(config: GuardConfig): (request: Request) => Promise<
         redirect: "manual",
         signal: AbortSignal.timeout(config.healthTimeoutMs ?? 3000),
       })
-      return response.status === 200 && (await response.text()).includes(`"result"`)
+      if (response.status !== 200) {
+        // An unread body holds the upstream connection open until it is collected.
+        await response.body?.cancel()
+        return false
+      }
+      return (await response.text()).includes(`"result"`)
     } catch {
       return false
     }
+  }
+
+  /** The probe in flight, which every `/healthz` call that arrives meanwhile shares. */
+  let probing: Promise<boolean> | null = null
+
+  /**
+   * Whether upstream answers, with at most one probe upstream at a time however many `/healthz`
+   * calls arrive together.
+   */
+  function upstreamAnswers(): Promise<boolean> {
+    probing ??= probeUpstream().finally(() => probing = null)
+    return probing
   }
 
   function passBack(upstream: Response, body: BodyInit | null): Response {

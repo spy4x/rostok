@@ -43,8 +43,8 @@ const REQUIRED: [string, string, keyof Service, string[]][] = [
 ]
 
 /**
- * Compose accepts `environment` and `extra_hosts` as a list or a mapping; a mapping is compared in
- * its list form: `KEY=value` and `host:ip`.
+ * Compose accepts `environment` and `extra_hosts` as a list or a mapping, and an `extra_hosts`
+ * entry as `host:ip` or `host=ip`; each is compared in one form: `KEY=value` and `host:ip`.
  */
 function normalise(found: Service): Service {
   const forms: [keyof Service, string][] = [["environment", "="], ["extra_hosts", ":"]]
@@ -54,6 +54,7 @@ function normalise(found: Service): Service {
       found[key] = Object.entries(value).map(([k, v]) => `${k}${sep}${v}`)
     }
   }
+  found.extra_hosts = found.extra_hosts?.map((h) => /^[^:=]+=/.test(h) ? h.replace("=", ":") : h)
   return found
 }
 
@@ -70,6 +71,11 @@ Deno.test("a mapping-form extra_hosts block counts as its list form", () => {
     services: Record<string, Service>
   }
   assertEquals(normalise(compose.services.app).extra_hosts, ["sentry.io:0.0.0.0"])
+})
+
+Deno.test("a host=ip extra_hosts entry counts as host:ip", () => {
+  const found = normalise({ extra_hosts: ["sentry.io=0.0.0.0", "a.example=::1", "b.example:::1"] })
+  assertEquals(found.extra_hosts, ["sentry.io:0.0.0.0", "a.example:::1", "b.example:::1"])
 })
 
 for (const [stack, name, key, entries] of REQUIRED) {

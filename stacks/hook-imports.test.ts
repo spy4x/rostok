@@ -34,7 +34,9 @@ export function bundledNpmPackages(lock: { specifiers?: Record<string, string> }
   for (const [spec, version] of Object.entries(lock.specifiers ?? {})) {
     if (!spec.startsWith("npm:")) continue
     const name = spec.slice(4, spec.lastIndexOf("@"))
-    out.add(`${name}@${version}`)
+    // A package resolved against a peer has a suffix (`1.2.3_bar@4.0.0`); the version a hook
+    // imports is the part before it. Semver has no `_`, so the cut is safe.
+    out.add(`${name}@${version.split("_")[0]}`)
   }
   return out
 }
@@ -62,6 +64,31 @@ export function findEscapingImports(text: string, fileDir: string, stackDir: str
     return !(resolve(fileDir, s) + SEPARATOR).startsWith(resolve(stackDir) + SEPARATOR)
   })
 }
+
+/**
+ * Relative imports in `text` of a script module, the files whose own imports must be checked too:
+ * static, re-exported, side-effect and dynamic ones alike. A JSON or text import has none.
+ */
+export function localModuleImports(text: string): string[] {
+  return importSpecifiers(text).filter((s) => /^\.\.?\/.*\.(?:[mc]?[jt]s|[jt]sx)$/.test(s))
+}
+
+Deno.test("localModuleImports: follows static, side-effect, re-exported and dynamic imports", () => {
+  const text = [
+    `import { a } from "./a.ts"`,
+    `import "./side-effect.ts"`,
+    `export * from "./re-export.js"`,
+    `const m = await import("./lazy.ts")`,
+    `import data from "./data.json" with { type: "json" }`,
+    `import { y } from "npm:yaml@2.8.2"`,
+  ].join("\n")
+  assertEquals(localModuleImports(text), [
+    "./a.ts",
+    "./re-export.js",
+    "./side-effect.ts",
+    "./lazy.ts",
+  ])
+})
 
 Deno.test("findBareImports: flags an import-map name, accepts qualified and relative ones", () => {
   const text = [
@@ -100,15 +127,20 @@ Deno.test("findEscapingImports: flags a relative import that leaves the stack fo
   )
 })
 
-Deno.test("bundledNpmPackages: takes each npm specifier's resolved version from the lock", () => {
+Deno.test("bundledNpmPackages: takes each npm specifier's resolved version, without a peer suffix", () => {
   const lock = {
     specifiers: {
       "npm:yaml@^2.8.2": "2.8.2",
       "npm:@noble/hashes@^2.0.1": "2.0.1",
+      "npm:preact-render@^6.1.0": "6.1.0_preact@10.27.2",
       "jsr:@std/path@^1.1.4": "1.1.4",
     },
   }
-  assertEquals([...bundledNpmPackages(lock)], ["yaml@2.8.2", "@noble/hashes@2.0.1"])
+  assertEquals([...bundledNpmPackages(lock)], [
+    "yaml@2.8.2",
+    "@noble/hashes@2.0.1",
+    "preact-render@6.1.0",
+  ])
 })
 
 Deno.test("findUnbundledImports: flags jsr and npm versions the binary lacks", () => {
@@ -162,8 +194,10 @@ Deno.test("stacks: no hook, or file a hook imports, uses an import the binary ca
           `${relative(repoRoot, stackDir)}${SEPARATOR}`,
       )
     }
-    for (const m of text.matchAll(/\bfrom\s*["'](\.\.?\/[^"']+\.ts)["']/g)) {
-      await check(join(path, "..", m[1]), stackDir)
+    const fileDir = join(path, "..")
+    const escaping = findEscapingImports(text, fileDir, stackDir)
+    for (const s of localModuleImports(text)) {
+      if (!escaping.includes(s)) await check(join(fileDir, s), stackDir)
     }
   }
   const hooks: string[] = []
