@@ -1,4 +1,5 @@
 import { assert, assertEquals, assertStringIncludes, assertThrows } from "@std/assert"
+import { parseEnv } from "../env-files.ts"
 import { UserError } from "../errors.ts"
 import {
   assertNoBareDollar,
@@ -668,6 +669,21 @@ Deno.test("assertRequiredStackKeys: lists every missing key under its stack and 
   assertEquals(err.message.includes("ONE_TOKEN"), false, err.message)
   assertStringIncludes(err.message, "/p/servers/s/.env")
   assertStringIncludes(err.message, "/p/.env.root")
+})
+
+Deno.test("assertRequiredStackKeys: a blank export KEY= line counts as missing although envs sets the key (#458)", () => {
+  // The deploy appends no envs key the .env already sets, so compose gets the blank.
+  const env = Object.fromEntries(parseEnv("export APP_KEY=\n").map((e) => [e.key, e.value]))
+  assertThrows(
+    () =>
+      assertRequiredStackKeys(
+        env,
+        [{ stack: "app", keys: ["APP_KEY"], compose: "a: ${APP_KEY}", envs: { APP_KEY: "x" } }],
+        "/p/servers/s/.env",
+        ROOT_ENV_PATH,
+      ),
+    UserError,
+  )
 })
 
 Deno.test("assertRequiredStackKeys: a key with a blank or whitespace-only value counts as missing", () => {
