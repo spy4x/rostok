@@ -847,6 +847,68 @@ Deno.test("runDeploy: ships a config-hash file that changes with a bind-mounted 
   }
 })
 
+Deno.test("runDeploy: the config-hash covers a \${PATH_APPS}/stacks/<name>/ file as the before-hook rendered it (#643)", async () => {
+  const f = await setupRunDeployFixture()
+  try {
+    await writeRunDeployServer(f.projectDir, ["alpha"])
+    const stackDir = join(f.projectDir, "stacks", "alpha")
+    await Deno.mkdir(stackDir, { recursive: true })
+    await Deno.writeTextFile(
+      join(stackDir, "compose.yml"),
+      `services:\n  app:\n    image: busybox\n    volumes:\n` +
+        `      - \${PATH_APPS}/stacks/alpha/settings.yml:/settings.yml:ro,z\n`,
+    )
+    // The project copy never changes; only the hook's rendering does, the
+    // way searxng's before-hook fills settings.yml from the .env.
+    await Deno.writeTextFile(join(stackDir, "settings.yml"), "template\n")
+    const deploy = async (rendered: string) => {
+      await Deno.writeTextFile(
+        join(stackDir, "before.deploy.ts"),
+        `Deno.writeTextFileSync("stacks/alpha/settings.yml", ${JSON.stringify(rendered)})\n`,
+      )
+      await runDeploy({ cwd: f.projectDir, server: "test" }, f.io)
+      return await Deno.readTextFile(
+        join(f.remote.root, "srv", "apps", "stacks", "alpha", "rostok.config-hash.yml"),
+      )
+    }
+
+    const first = await deploy("secret: a\n")
+    assertStringIncludes(first, `"rostok.config-hash"`)
+    assertEquals(await deploy("secret: a\n"), first)
+    assertNotEquals(await deploy("secret: b\n"), first)
+  } finally {
+    await teardownRunDeployFixture(f)
+  }
+})
+
+Deno.test("runDeploy: a compose file the yaml package rejects still deploys, with no config-hash file (#643)", async () => {
+  const f = await setupRunDeployFixture()
+  try {
+    await writeRunDeployServer(f.projectDir, ["alpha"])
+    const stackDir = join(f.projectDir, "stacks", "alpha")
+    await Deno.mkdir(stackDir, { recursive: true })
+    await Deno.writeTextFile(join(stackDir, "compose.yml"), "services:\n  app: [\n")
+    const original = console.error
+    const errors: string[] = []
+    console.error = (...args: unknown[]) => errors.push(args.join(" "))
+    try {
+      await runDeploy({ cwd: f.projectDir, server: "test" }, f.io)
+    } finally {
+      console.error = original
+    }
+    assert(errors.some((line) => line.includes("config-hash")), JSON.stringify(errors))
+    await assertRejects(
+      () =>
+        Deno.readTextFile(
+          join(f.remote.root, "srv", "apps", "stacks", "alpha", "rostok.config-hash.yml"),
+        ),
+      Deno.errors.NotFound,
+    )
+  } finally {
+    await teardownRunDeployFixture(f)
+  }
+})
+
 Deno.test("runDeploy: ships a cpu-cap file lowering caps to the server's CPU count (#584)", async () => {
   const f = await setupRunDeployFixture()
   try {

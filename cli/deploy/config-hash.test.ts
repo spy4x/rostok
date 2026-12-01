@@ -151,6 +151,59 @@ Deno.test("configHashCompose: a service with only an inline config keeps its lab
   assertEquals(await configHashCompose([text], {}, reader({})), await configHashCompose([text], {}))
 })
 
+const searxng = `services:
+  searxng:
+    image: searxng
+    volumes:
+      - \${PATH_APPS}/stacks/searxng/settings.yml:/etc/searxng/settings.yml:ro,z
+  redis:
+    image: redis
+`
+
+Deno.test("configHashCompose: a changed file mounted from \${PATH_APPS}/stacks/<name>/ changes the label (#643)", async () => {
+  const before = await configHashCompose([searxng], {}, reader({ "settings.yml": "a" }), "searxng")
+  const changed = await configHashCompose([searxng], {}, reader({ "settings.yml": "b" }), "searxng")
+  assert(before?.includes(`"searxng"`) && !before.includes(`"redis"`), before)
+  assertNotEquals(changed, before)
+})
+
+Deno.test("configHashCompose: never reads a mount that leaves the stack directory or interpolates", async () => {
+  const text = `services:
+  app:
+    image: app
+    volumes:
+      - ./../secret.txt:/a
+      - ./\${CONF}.toml:/b
+      - \${PATH_APPS}/stacks/app/../other/secret.txt:/c
+      - \${PATH_APPS}/stacks/app/\${CONF}:/d
+      - \${PATH_APPS}/stacks/other/secret.txt:/e
+      - \${PATH_APPS}/stacks/app/ok.yml:/f
+      - $PATH_APPS/stacks/app/also.yml:/g
+`
+  const asked: string[] = []
+  await configHashCompose([text], {}, reader({}, asked), "app")
+  assertEquals(asked.sort(), ["also.yml", "ok.yml"])
+})
+
+Deno.test("configHashCompose: a compose file the yaml package rejects gives no label and a warning, never an error (#643)", async () => {
+  const original = console.error
+  const warnings: string[] = []
+  console.error = (...args: unknown[]) => warnings.push(args.join(" "))
+  try {
+    const out = await configHashCompose(
+      [compose("expr: temp > 90"), "services:\n  app: [\n"],
+      {},
+      reader({}),
+      "broken",
+    )
+    assertEquals(out, undefined)
+  } finally {
+    console.error = original
+  }
+  assertEquals(warnings.length, 1)
+  assert(warnings[0].includes("broken") && warnings[0].includes("config-hash"), warnings[0])
+})
+
 Deno.test("configHashCompose: the label of a bind-mounted file holds a hash, never the file", async () => {
   const out = await configHashCompose([mounts], {}, reader({ "config.toml": "s3cr3t-value" }))
   assert(out && !out.includes("s3cr3t-value") && !out.includes("config.toml"))
