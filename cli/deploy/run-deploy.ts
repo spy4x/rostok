@@ -93,7 +93,7 @@ import { listProjectStackNames, type ResolvedStackFiles, resolveStackFiles } fro
 import { parseServerConfig, validateStackConfigs } from "./validate-stack-config.ts"
 import { type HookContext, runHook } from "./hooks.ts"
 import {
-  assertNoKeepOwnerParent,
+  assertKeepOwnerAndVolumesDoNotNest,
   extractVolumePaths,
   generateFileMountCheckScript,
   generateVolumeCreationScript,
@@ -412,7 +412,7 @@ export async function runDeploy(
       }
     }
     // #324: a parent volume's chown -R would reach a keepOwner folder; refuse before any remote write.
-    assertNoKeepOwnerParent(volumePaths, keepOwner)
+    assertKeepOwnerAndVolumesDoNotNest(volumePaths, keepOwner)
     // #383: a key a stack's +meta.ts marks required, and its compose file
     // uses without a fallback, must have a value before any hook, cleanup,
     // file sync or container change. A stack with no +meta.ts (a project's
