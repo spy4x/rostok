@@ -288,14 +288,23 @@ async function main(work: string, music: string) {
   // The poster: the stack picker with both services ticked, before any caption is drawn.
   if (!posterSeg) throw new Error("the poster's shot (05-pick) is missing")
   await ffmpeg(["-sseof", "-0.1", "-i", posterSeg, "-frames:v", "1", join(work, "poster.png")])
-  await ffmpeg([
-    ...["-i", join(work, "poster.png"), "-c:v", "libwebp", "-quality", "82"],
-    ...["-map_metadata", "-1", join(OUT, "poster.webp")],
-  ])
-  await ffmpeg([
-    ...["-i", join(work, "poster.png"), "-vf", "scale=640:-2", "-c:v", "libwebp"],
-    ...["-quality", "82", "-map_metadata", "-1", join(OUT, "poster-640.webp")],
-  ])
+  // A phone at 1.75x shows the 1280 px poster as the tool page's largest paint, so it steps down
+  // from quality 82 until it is under 45 KB (the demo-video skill's encoder does the same). This
+  // dense terminal frame lands at 50: 43 KB, where 82 was 72 KB.
+  const webp = (quality: number, file: string, scale: string[] = []) =>
+    ffmpeg([
+      ...["-i", join(work, "poster.png"), ...scale, "-c:v", "libwebp", "-quality", `${quality}`],
+      ...["-compression_level", "6", "-map_metadata", "-1", join(OUT, file)],
+    ])
+  let quality = 50
+  for (const q of [82, 74, 66, 58, 50]) {
+    await webp(q, "poster.webp")
+    if ((await Deno.stat(join(OUT, "poster.webp"))).size <= 45_000) {
+      quality = q
+      break
+    }
+  }
+  await webp(quality, "poster-640.webp", ["-vf", "scale=640:-2:flags=lanczos"])
 
   // Captions: the band under every shot, and each line fading in and out with its shot.
   const captionFilters = [
