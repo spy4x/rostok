@@ -35,9 +35,11 @@ export async function reencryptAfterWrite(cwd: string): Promise<void> {
     }
     await encryptProjectEnv(cwd)
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    console.warn(
-      `rostok: .env.age NOT updated: ${message}. fix it, then run \`rostok env encrypt\``,
-    )
+    const message = (error instanceof Error ? error.message : String(error)).replace(/\.$/, "")
+    // The CRLF hint of `explainEncryptError` already ends with the command to run.
+    const advice = message.includes("rostok env encrypt")
+      ? ""
+      : ". Fix it, then run `rostok env encrypt`"
+    console.warn(`rostok: .env.age NOT updated: ${message}${advice}.`)
   }
 }
