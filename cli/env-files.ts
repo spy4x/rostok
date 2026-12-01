@@ -49,11 +49,15 @@ export interface EnvEntry {
   value: string
 }
 
-/** Parse a `.env` string into key/value pairs. Preserves order. */
+/**
+ * Parse a `.env` string into key/value pairs. Preserves order. Reads a key
+ * the way Docker Compose does: spaces around it are dropped, and so is a
+ * leading `export ` (#458), so `export TOKEN=` sets `TOKEN`.
+ */
 export function parseEnv(text: string): EnvEntry[] {
   const entries: EnvEntry[] = []
   for (const rawLine of text.split("\n")) {
-    const line = rawLine.trim()
+    const line = rawLine.trim().replace(/^export\s+/, "")
     if (!line || line.startsWith("#")) continue
     const eq = line.indexOf("=")
     if (eq < 0) continue

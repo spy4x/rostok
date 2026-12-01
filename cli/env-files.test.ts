@@ -34,6 +34,14 @@ Deno.test("parseEnv: skips comments and blanks", () => {
   ])
 })
 
+Deno.test("parseEnv: a leading export is not part of the key (#458)", () => {
+  assertEquals(parseEnv("export TOKEN=\n  export  A=b\nexported=1\n"), [
+    { key: "TOKEN", value: "" },
+    { key: "A", value: "b" },
+    { key: "exported", value: "1" },
+  ])
+})
+
 Deno.test("parseEnv: handles '=' in value (split on first '=')", () => {
   assertEquals(parseEnv("K=a=b=c"), [{ key: "K", value: "a=b=c" }])
 })

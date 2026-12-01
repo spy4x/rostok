@@ -1637,3 +1637,26 @@ Deno.test("envDefinesKey: a longer key that ends in the same name or a comment d
   assert(!envDefinesKey(`API_TOKEN=x\n`, `TOKEN`))
   assert(!envDefinesKey(`OLD_SITE_NAME=x\n# SITE_NAME=y\n`, `SITE_NAME`))
 })
+
+Deno.test("envDefinesKey: a key with spaces around = sets it, as compose reads it (#458)", () => {
+  assert(envDefinesKey(`TOKEN = mine\n`, `TOKEN`))
+})
+
+Deno.test("runDeploy: an envs key that only .env.root sets is not appended to the server .env (#458)", async () => {
+  const f = await setupRunDeployFixture()
+  try {
+    await writeNeedyStack(f.projectDir)
+    await writeRunDeployServer(f.projectDir, ["needy"])
+    await Deno.writeTextFile(
+      join(f.projectDir, "servers", "test", "config.json"),
+      JSON.stringify({ stacks: [{ name: "needy", envs: { NEEDY_TOKEN: "from-envs" } }] }),
+    )
+    await Deno.writeTextFile(join(f.projectDir, ".env.root"), "NEEDY_TOKEN=from-root\n")
+
+    await runDeploy({ cwd: f.projectDir, server: "test" }, f.io)
+    const shipped = await Deno.readTextFile(join(f.remote.root, "srv", "apps", ".env"))
+    assertEquals(shipped.includes("NEEDY_TOKEN"), false, shipped)
+  } finally {
+    await teardownRunDeployFixture(f)
+  }
+})

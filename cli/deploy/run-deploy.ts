@@ -844,13 +844,12 @@ export async function runDeploy(
 /**
  * Reports whether a `.env` text has a line that sets `key` itself. A line for
  * a longer key that ends in the same letters (`API_TOKEN=` for `TOKEN`) does
- * not count, nor does a comment.
+ * not count, nor does a comment. It reads lines with `parseEnv`, as the
+ * required-key check does, so both agree on `TOKEN = x` and `export TOKEN=`
+ * (#458).
  */
 export function envDefinesKey(text: string, key: string): boolean {
-  return text.split(`\n`).some((line) => {
-    const trimmed = line.trimStart().replace(/^export\s+/, ``)
-    return trimmed.startsWith(`${key}=`)
-  })
+  return parseEnv(text).some((entry) => entry.key === key)
 }
 
 /**
@@ -882,7 +881,10 @@ async function applyStackEnvs(
     })
     const stagingEnvPath = join(stagingDir, ".env")
     const current = await Deno.readTextFile(stagingEnvPath)
-    if (!envDefinesKey(current, key)) {
+    // Compose reads `.env.root` before `.env`, so an appended line would
+    // beat a root value the required-key check already judged (#458).
+    const root = await Deno.readTextFile(join(stagingDir, ".env.root"))
+    if (!envDefinesKey(root, key) && !envDefinesKey(current, key)) {
       await Deno.writeTextFile(stagingEnvPath, `${current}\n${key}=${filled}\n`)
       appended[key] = filled
     }

@@ -420,8 +420,8 @@ export function composeNeedsKey(compose: string, key: string): boolean {
  * value counts as missing. A key that any deployed stack sets in its
  * config.json `envs` counts as set for every stack, because the deploy
  * appends those to the one `.env` all of them read, but only when `env`
- * lacks the key: the deploy appends no `envs` key the server `.env`
- * already has, so a blank line there stays blank. Only a key the stack's compose file uses
+ * lacks the key: the deploy appends no `envs` key that the server `.env`
+ * or `.env.root` already has, so a blank line there stays blank. Only a key the stack's compose file uses
  * without a fallback (`composeNeedsKey`) is checked. The others would
  * block servers that work today:
  *
