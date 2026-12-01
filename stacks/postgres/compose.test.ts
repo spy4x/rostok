@@ -15,6 +15,7 @@ interface Service {
   networks?: string[]
   labels?: string[]
   volumes?: string[]
+  security_opt?: string[]
 }
 
 interface Compose {
@@ -43,6 +44,12 @@ Deno.test("postgres: the database is on its own named network only, never on pro
 
 Deno.test("postgres: the stack has no Traefik labels", () => {
   assertEquals(db.labels, undefined)
+})
+
+Deno.test("postgres: the container cannot gain privileges after it starts", () => {
+  // The entrypoint drops from root to the postgres user; no-new-privileges keeps a setuid binary
+  // from taking them back.
+  assertEquals(db.security_opt, ["no-new-privileges:true"])
 })
 
 Deno.test("postgres: the data folder is mounted where Postgres 18 keeps its data", () => {

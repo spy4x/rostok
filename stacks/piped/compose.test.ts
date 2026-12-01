@@ -3,6 +3,7 @@
 
 import { assertEquals } from "@std/assert"
 import { parse } from "yaml"
+import { interpolate } from "../compose-interpolate.ts"
 
 interface Compose {
   services: Record<string, { labels?: string[] }>
@@ -31,5 +32,13 @@ for (
 ) {
   Deno.test(`piped: the ${router} router asks Authelia unless ${variable} opts out`, () => {
     assertEquals(defaultMiddlewares(service, router)?.includes("authelia@file"), true)
+  })
+
+  Deno.test(`piped: an empty ${variable} in .env still puts Authelia in front`, () => {
+    // `${VAR:-default}` replaces an empty value; `${VAR-default}` would keep it and open the host.
+    const prefix = `traefik.http.routers.${router}.middlewares=`
+    const label = compose.services[service]?.labels?.find((l) => l.startsWith(prefix)) ?? ""
+    const middlewares = interpolate(label, { [variable]: "" }).slice(prefix.length).split(",")
+    assertEquals(middlewares.includes("authelia@file"), true, label)
   })
 }
