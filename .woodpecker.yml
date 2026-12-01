@@ -47,7 +47,7 @@ steps:
   # or one that removes it still publishes. A tag build's clone is full but has no `main`
   # ref, which is why the step fetches it.
   on-main:
-    image: alpine/git:2.47.2
+    image: alpine/git:2.47.2@sha256:062a01ad7a0eb17cff382bc5e26086b4d710e56dfdfdf001109a49b6d9bd378c
     when:
       event: tag
       ref: refs/tags/v*
@@ -80,11 +80,13 @@ steps:
       # A stalled upload is retried (#483): each attempt gets 10 minutes, and a version already
       # on JSR is skipped, so a retry publishes only what is missing. Each attempt logs its start,
       # end and exit code, so a stall shows whether the time went to the upload or to JSR.
+      # `-k 30` kills an attempt that ignores the polite signal, so the next one still starts.
+      # The early `exit 0` ends this script: a command added after the loop never runs.
       - |
         for attempt in 1 2 3; do
           echo "publish attempt $${attempt} started $$(date -u +%H:%M:%S)"
           rc=0
-          timeout 600 deno publish --token "$${JSR_TOKEN}" || rc=$$?
+          timeout -k 30 600 deno publish --token "$${JSR_TOKEN}" || rc=$$?
           echo "publish attempt $${attempt} ended $$(date -u +%H:%M:%S), exit code $${rc}"
           if [ "$${rc}" -eq 0 ]; then exit 0; fi
         done
