@@ -231,12 +231,12 @@ export async function stackRemove(
     await writeConfig(serverDir, cfg, remainingStacks)
     result.envCleanupSkipped = true
     const why = loadError
-      ? `rostok: ${loadError} Removed '${resolvedName}' from`
-      : `rostok: '${resolvedName}' isn't in the catalog or stacks/${resolvedName}/ — removed it from`
+      ? `its +meta.ts failed to load, so rostok cannot tell which keys are its own:\n${loadError}`
+      : `it isn't in the catalog or stacks/${resolvedName}/, so no +meta.ts says which keys are ` +
+        `its own.`
     console.log(
-      `${why} ${serverName}'s config.json, but left its values in servers/${serverName}/.env ` +
-        `alone (no +meta.ts to say which keys are its own). Remove them by hand if you no ` +
-        `longer need them.`,
+      `rostok: removed '${resolvedName}' from ${serverName}'s config.json, but left its values in ` +
+        `servers/${serverName}/.env alone: ${why}\nRemove them by hand if you no longer need them.`,
     )
     return result
   }
