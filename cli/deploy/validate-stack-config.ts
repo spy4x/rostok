@@ -40,7 +40,8 @@ function validateStackValue(value: string, field: string, configPath: string): v
  * relative to the project root `cwd`, and the parse error. The file's contents never reach the
  * message: V8's "Unexpected token" error quotes the token and the input, so only its first two
  * words are kept. The other V8 parse errors give a position and no input. Valid JSON that is not
- * an object (`null`, `[]`, a number) is a `UserError` too.
+ * an object (`null`, `[]`, a number) is a `UserError` too, and so is a `stacks` that is set but
+ * is not an array of objects with a string `name`. A missing `stacks` is allowed.
  */
 export function parseServerConfig(
   text: string,
@@ -61,7 +62,20 @@ export function parseServerConfig(
       `${relative(cwd, configPath)} must hold a JSON object, such as {"stacks": []}.`,
     )
   }
+  const { stacks } = parsed as { stacks?: unknown }
+  if (stacks !== undefined && !(Array.isArray(stacks) && stacks.every(isStackEntry))) {
+    throw new UserError(
+      `${relative(cwd, configPath)}: "stacks" must be a list of stack entries, ` +
+        `such as [{"name": "traefik"}].`,
+    )
+  }
   return parsed
+}
+
+/** An object with a string `name`, the one field every config.json stack entry has. */
+function isStackEntry(value: unknown): boolean {
+  return value !== null && typeof value === "object" && !Array.isArray(value) &&
+    typeof (value as { name?: unknown }).name === "string"
 }
 
 /** Refuse a stack's optional `field` when it is set to something other than a `type` value. */

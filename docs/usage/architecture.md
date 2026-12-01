@@ -127,8 +127,10 @@ files; `.env` files stay on disk.
 
 `servers/<name>/config.json` is `{ "stacks": [ ... ] }`, one entry per
 stack. `rostok stack add` writes `name`; every other field is optional
-and set by hand. A file that is not valid JSON stops `rostok deploy` and
-`rostok llms` with an error naming the file.
+and set by hand. A file that is not valid JSON, or whose `stacks` is not
+a list of entries with a `name`, stops `rostok deploy`, `rostok llms`,
+`rostok stack add` and `rostok stack remove` with an error naming the
+file.
 
 | Field                           | Type     | Default         | Meaning                                                                                                                                                    |
 | ------------------------------- | -------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |

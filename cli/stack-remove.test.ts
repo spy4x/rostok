@@ -738,3 +738,19 @@ Deno.test("stack remove --drop-env: a key a still-installed local stack declares
     assertEquals(entries.some((e) => e.key === "LIBRESPEED_PASSWORD"), true)
   })
 })
+
+for (const text of [`{"stacks": "x"}`, `{"stacks": 5}`]) {
+  Deno.test(`stack remove: a config.json of ${text} is a UserError naming the file`, async () => {
+    await withTmpDir(async (dir) => {
+      const catalogDir = join(dir, "catalog")
+      await writeLibrespeedCatalog(catalogDir)
+      await seedServer(dir, "home", { DOMAIN: "example.com" })
+      await Deno.writeTextFile(join(dir, "servers", "home", "config.json"), text)
+      await assertRejects(
+        () => stackRemove("librespeed", "home", { cwd: dir, catalogDir }),
+        UserError,
+        `${join("servers", "home", "config.json")}: "stacks" must be a list of stack entries`,
+      )
+    })
+  })
+}

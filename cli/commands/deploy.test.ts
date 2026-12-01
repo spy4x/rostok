@@ -173,6 +173,25 @@ Deno.test("validateDeployArgs: a malformed config.json names the file, never its
   }
 })
 
+for (const text of [`{"stacks": "x"}`, `{"stacks": 5}`]) {
+  Deno.test(`validateDeployArgs: error naming the file when config.json is ${text}`, async () => {
+    const tmp = await fixture()
+    try {
+      await Deno.mkdir(join(tmp, "servers", "home"), { recursive: true })
+      await Deno.writeTextFile(join(tmp, "servers", "home", ".env"), "")
+      await Deno.writeTextFile(join(tmp, "servers", "home", "config.json"), text)
+      const result = await validateDeployArgs(tmp, "home", undefined)
+      assertEquals(result.ok, false)
+      assertStringIncludes(
+        result.error ?? "",
+        `${join("servers", "home", "config.json")}: "stacks" must be a list of stack entries`,
+      )
+    } finally {
+      await Deno.remove(tmp, { recursive: true })
+    }
+  })
+}
+
 for (const text of ["null", "[]"]) {
   Deno.test(`validateDeployArgs: error naming the file when config.json is ${text}`, async () => {
     const tmp = await fixture()
