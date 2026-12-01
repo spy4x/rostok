@@ -1,6 +1,8 @@
 # SearXNG
 
-Privacy-respecting metasearch engine. Aggregates results from multiple search engines.
+Privacy-respecting metasearch engine. Aggregates results from multiple search engines. The web UI
+sits behind an Authelia sign-in by default, so the stack needs the `authelia` stack on the same
+server (see "Authelia sign-in" below).
 
 ## Access
 

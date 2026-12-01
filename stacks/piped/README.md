@@ -6,6 +6,10 @@ Privacy-respecting YouTube frontend with no ads.
 
 [Piped](https://github.com/TeamPiped/Piped) is an alternative frontend for YouTube that focuses on privacy and performance. It proxies requests to YouTube, removing tracking and ads while providing a clean interface.
 
+All three hosts sit behind an Authelia sign-in by default, so the stack needs the `authelia` stack
+on the same server, and videos play only once you open the API and proxy hosts (see "Authelia
+sign-in" below).
+
 ## Features
 
 - No ads or tracking
@@ -18,11 +22,12 @@ Privacy-respecting YouTube frontend with no ads.
 
 ## Architecture
 
-Consists of three services:
+Consists of five services:
 
 - **Frontend** - User interface (Vue.js)
 - **Backend** - API server (Java)
 - **Proxy** - Video/image proxy (Go)
+- **BG helper** - Supplies the backend with the PoTokens YouTube asks for
 - **Database** - PostgreSQL for user data
 
 ## Configuration
@@ -68,17 +73,24 @@ same flag; a server that also runs other YouTube clients (MeTube) loses them too
 
 ## First-Time Setup
 
-1. Open `https://${PIPED_DOMAIN}`
-2. Create an account (stored locally in your database)
-3. Import subscriptions from YouTube (via OPML or CSV)
-4. Configure preferences (quality, autoplay, etc.)
+1. Deploy the `authelia` stack on the same server first.
+2. Choose which hosts to open (see "Authelia sign-in" above): with the defaults the frontend
+   loads after the sign-in, but videos do not play.
+3. Open `https://${PIPED_DOMAIN}` and sign in through Authelia.
+4. Optionally create a Piped account (stored in this stack's database; registration is on in
+   `config.properties`) to keep subscriptions and playlists.
+5. Import subscriptions from YouTube (via OPML or CSV) and set your preferences (quality,
+   autoplay, etc.).
 
 ## Resource Usage
 
-- Frontend: ~512M RAM, 1 CPU
-- Backend: ~1024M RAM, 2 CPUs
-- Proxy: ~512M RAM, 1 CPU
-- PostgreSQL: ~256M RAM, 0.5 CPU
+Limits from `compose.yml`:
+
+- Frontend: 512M RAM, 1 CPU
+- Backend: 2048M RAM, 2 CPUs
+- Proxy: 1024M RAM, 1 CPU
+- BG helper: 256M RAM, 0.5 CPU
+- PostgreSQL: 2048M RAM, 2 CPUs
 
 ## Backup
 
