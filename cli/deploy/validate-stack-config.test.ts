@@ -2,9 +2,36 @@ import { assertEquals, assertStringIncludes, assertThrows } from "@std/assert"
 import { UserError } from "../errors.ts"
 import { loadCatalog } from "../catalog.ts"
 import { nestedStackKeyPrefixOwner } from "../server-keys.ts"
-import { validateStackConfigs } from "./validate-stack-config.ts"
+import { parseServerConfig, validateStackConfigs } from "./validate-stack-config.ts"
 
 const CONFIG_PATH = "servers/home/config.json"
+
+for (
+  const text of [
+    `{"stacks": "x"}`,
+    `{"stacks": 5}`,
+    `{"stacks": null}`,
+    `{"stacks": ["traefik"]}`,
+    `{"stacks": [{"name": 5}]}`,
+    `{"stacks": [null]}`,
+  ]
+) {
+  Deno.test(`parseServerConfig: refuses ${text}, naming the file`, () => {
+    assertThrows(
+      () => parseServerConfig(text, "/p/servers/home/config.json", "/p"),
+      UserError,
+      `servers/home/config.json: "stacks" must be a list of stack entries`,
+    )
+  })
+}
+
+Deno.test("parseServerConfig: accepts a missing stacks and a list of named entries", () => {
+  assertEquals(parseServerConfig(`{}`, "/p/c.json", "/p"), {})
+  assertEquals(
+    parseServerConfig(`{"stacks": [{"name": "traefik", "aiCanUse": true}]}`, "/p/c.json", "/p"),
+    { stacks: [{ name: "traefik", aiCanUse: true }] },
+  )
+})
 
 Deno.test("validateStackConfigs: accepts every real catalog/owner stack name on disk", async () => {
   // Every directory under stacks/ in this repo must fit the pattern —

@@ -338,6 +338,22 @@ for (const text of ["null", "[]"]) {
   })
 }
 
+for (const text of [`{"stacks": "x"}`, `{"stacks": 5}`]) {
+  Deno.test(`stack add: a config.json of ${text} is a UserError naming the file`, async () => {
+    await withTmpDir(async (dir) => {
+      const catalogDir = join(dir, "catalog")
+      await writeCatalog(catalogDir, { demo: IMAGE_STACK_META("demo", "1.0") })
+      await seedServer(dir, "test", { DOMAIN: "example.com" })
+      await Deno.writeTextFile(join(dir, "servers", "test", "config.json"), text)
+      await assertRejects(
+        () => stackAdd("demo", "test", { cwd: dir, catalogDir }),
+        UserError,
+        `${join("servers", "test", "config.json")}: "stacks" must be a list of stack entries`,
+      )
+    })
+  })
+}
+
 Deno.test("stack add on a missing server fails and writes nothing", async () => {
   await withTmpDir(async (dir) => {
     const catalogDir = join(dir, "catalog")
