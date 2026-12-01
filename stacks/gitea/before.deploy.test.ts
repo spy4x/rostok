@@ -239,7 +239,7 @@ Deno.test("postgres guard: a postgres folder it cannot list asks sudo, not a ref
   }
 })
 
-Deno.test("postgres guard: root that cannot list the postgres folder gets an error, not a pass (#657)", async () => {
+Deno.test("postgres guard: root that cannot list the postgres folder gets the cannot-enter error (#657)", async () => {
   // After a kill -9 the marker is inside `postgres`: reading it as missing would let deploy on.
   const root = await volumes("gitea/postgres")
   try {
