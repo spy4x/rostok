@@ -60,7 +60,7 @@ export default {
     },
     {
       key: "IMMICH_KIOSK_IMAGE_TAG",
-      default: "latest",
+      default: "0.48.1",
       required: false,
     },
     {

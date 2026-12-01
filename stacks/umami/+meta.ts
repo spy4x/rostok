@@ -20,7 +20,7 @@ export default {
   variables: [
     {
       key: "UMAMI_IMAGE_TAG",
-      default: "latest",
+      default: "3.5.0",
       required: false,
     },
     {

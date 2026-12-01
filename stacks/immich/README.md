@@ -39,7 +39,7 @@ The kiosk's API key can only be created in Immich (Account settings, API keys) a
 | `IMMICH_VERSION`               | `release`                            | Image tag of the server, and of machine-learning with `-cuda` |
 | `IMMICH_KV_IMAGE_TAG`          | `8-bookworm@sha256:ff21…`            | Image tag of `valkey` (service `kv`), pinned by digest        |
 | `IMMICH_DB_IMAGE_TAG`          | `14-vectorchord0.3.0-pgvectors0.2.0` | Image tag of Immich's `postgres` (service `db`)               |
-| `IMMICH_KIOSK_IMAGE_TAG`       | `latest`                             | Image tag of `immich-kiosk`                                   |
+| `IMMICH_KIOSK_IMAGE_TAG`       | `0.48.1`                             | Image tag of `immich-kiosk`                                   |
 | `IMMICH_DB_PASSWORD`           | generated, secret                    | Postgres password                                             |
 | `IMMICH_KIOSK_PASSWORD`        | generated, secret                    | Password of the kiosk page                                    |
 | `IMMICH_KIOSK_API_KEY`         | none, secret                         | API key the kiosk uses to read photos                         |
