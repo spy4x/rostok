@@ -201,7 +201,10 @@ rewritten; a module it imports sees its own `import.meta` as usual.
 and the `envs` of `config.json` (below the server `.env`, as compose reads them):
 only server-level keys (`DOMAIN`, `PROJECT`, ...) and keys carrying the
 stack's own prefix (`stackKeyPrefix()` — `TRAEFIK_*` for the traefik
-stack) reach it; everything else is dropped. A value's own quotes are
+stack) reach it; everything else is dropped. One exception: a key that also
+carries the longer prefix of another known stack (one in `config.json`, a
+folder in the project's `stacks/`, or the catalog) belongs to that stack and
+is dropped too, so `TRAEFIK_EXTRA_*` never reaches traefik's hooks. A value's own quotes are
 stripped once on the way in (`KEY="has a space"` in `.env` arrives as
 `has a space`, no quotes) — the same thing docker compose's `env_file`
 and Deno's `--env-file` do when they load a `.env`, so a hook sees

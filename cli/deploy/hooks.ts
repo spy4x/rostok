@@ -294,7 +294,8 @@ function sanitizeForLog(s: string): string {
  *   the shell already configures (a tool's own env var, PATH, ...)
  *   can never be redirected by a `.env`/`.env.root` value the hook
  *   isn't entitled to anyway.
- * - Allowed (a server key, or carries `stackName`'s own prefix): the
+ * - Allowed (a server key, or carries `stackName`'s own prefix and no
+ *   longer prefix of another known stack, #475): the
  *   `.env`/`.env.root` VALUE WINS, even over a same-named parent
  *   variable — a shell that happens to export `DOMAIN` or `PROJECT`
  *   must not silently steer what stack-owned keys a hook sees; the
