@@ -44,8 +44,15 @@
         "lint:check",
         "fmt:check",
         "ts:check",
+        "recipe:check",
         "test"
       ]
+    },
+    "recipe:check": {
+      // The demo video's browser half, which the root config leaves out (see "exclude" below):
+      // formatted, linted and type-checked through its own config and lock file.
+      "command": "deno fmt --check --config media/demo/recipe/browser.deno.json media/demo/recipe/browser.ts media/demo/recipe/human-mouse.ts && deno lint --config media/demo/recipe/browser.deno.json media/demo/recipe/browser.ts media/demo/recipe/human-mouse.ts && deno check --frozen --config media/demo/recipe/browser.deno.json media/demo/recipe/browser.ts media/demo/recipe/human-mouse.ts",
+      "description": "🎬 Check the demo video's browser recipe (fmt, lint, types)"
     },
     "fmt:fix": {
       "command": "deno fmt",
@@ -355,9 +362,9 @@
     "**/LICENSE",
     ".playwright-mcp",
     "*.lock",
-    // The demo video's browser half imports Playwright. Kept out of the checked graph so it never
+    // The demo video's browser half imports Playwright. Kept out of this config so it never
     // enters deno.lock: resolving it there re-resolves the age encryption's @noble/hashes to an
-    // older version. record.sh runs it with --no-lock.
+    // older version. It has its own config and lock file, which `recipe:check` checks.
     "media/demo/recipe/browser.ts",
     "media/demo/recipe/human-mouse.ts"
   ],
