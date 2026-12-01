@@ -19,7 +19,7 @@ Web UI: `https://<UMAMI_DOMAIN>`
 
 | Variable                 | Default           | Meaning                                      |
 | ------------------------ | ----------------- | -------------------------------------------- |
-| `UMAMI_IMAGE_TAG`        | `latest`          | Image tag                                    |
+| `UMAMI_IMAGE_TAG`        | `3.5.0`           | Image tag                                    |
 | `UMAMI_DB_IMAGE_TAG`     | `18-alpine`       | Image tag of `postgres` (service `umami-db`) |
 | `UMAMI_DOMAIN`           | `stats.${DOMAIN}` | Dashboard host                               |
 | `UMAMI_PROXY_DOMAIN`     | `${DOMAIN}`       | Site host that proxies `/umami/` to Umami    |
