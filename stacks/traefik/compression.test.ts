@@ -35,18 +35,26 @@ Deno.test("compression never lists video, audio, raster images, woff fonts, arch
   assertEquals(included.filter((type) => NEVER.some((re) => re.test(type))), [])
 })
 
-Deno.test("compression still compresses html, css, javascript, json, xml and svg", () => {
-  for (
-    const type of [
-      "text/html",
-      "text/css",
-      "text/javascript",
-      "application/javascript",
-      "application/json",
-      "application/xml",
-      "image/svg+xml",
-    ]
-  ) {
-    assertEquals(included.includes(type), true, type)
-  }
+Deno.test("compression compresses exactly the text types it is meant to, no more and no fewer", () => {
+  assertEquals(included, [
+    "text/html",
+    "text/css",
+    "text/plain",
+    "text/javascript",
+    "text/markdown",
+    "text/csv",
+    "text/xml",
+    "text/calendar",
+    "text/vcard",
+    "application/javascript",
+    "application/json",
+    "application/ld+json",
+    "application/manifest+json",
+    "application/xml",
+    "application/xhtml+xml",
+    "application/rss+xml",
+    "application/atom+xml",
+    "application/wasm",
+    "image/svg+xml",
+  ])
 })
