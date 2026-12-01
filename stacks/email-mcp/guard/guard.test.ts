@@ -396,6 +396,51 @@ Deno.test("guard: healthz is unhealthy when upstream is down, fails or answers w
   }
 })
 
+Deno.test("guard: healthz is unhealthy when upstream answers a result with a status other than 200", async () => {
+  const result = { jsonrpc: "2.0", id: 1, result: {} }
+  for (const status of [201, 500]) {
+    const upstream = fakeUpstream(() => Response.json(result, { status }))
+    const response = await guardWith(upstream)(new Request("http://hl-email-mcp:9557/healthz"))
+    assertEquals(response.status, 503, `upstream status ${status}`)
+    await response.body?.cancel()
+  }
+})
+
+Deno.test("guard: healthz cancels the body of an upstream answer that is not 200", async () => {
+  let cancelled = false
+  const body = new ReadableStream({
+    pull: () => {},
+    cancel: () => {
+      cancelled = true
+    },
+  })
+  const upstream = fakeUpstream(() => new Response(body, { status: 503 }))
+  const response = await guardWith(upstream)(new Request("http://hl-email-mcp:9557/healthz"))
+  assertEquals(response.status, 503)
+  await response.body?.cancel()
+  assertEquals(cancelled, true)
+})
+
+Deno.test("guard: healthz calls that arrive together share one upstream probe", async () => {
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => release = resolve)
+  let calls = 0
+  const fetch: typeof globalThis.fetch = async () => {
+    calls++
+    await gate
+    return Response.json({ jsonrpc: "2.0", id: 1, result: {} })
+  }
+  const guard = createGuard({ token: TOKEN, allowedUsers: OWNER, upstream: UPSTREAM, fetch })
+  const healthz = () => guard(new Request("http://hl-email-mcp:9557/healthz"))
+  const together = [healthz(), healthz(), healthz()]
+  release()
+  for (const response of await Promise.all(together)) assertEquals(await response.text(), "ok")
+  assertEquals(calls, 1)
+  // The next call after the shared probe ends sends a probe of its own.
+  assertEquals(await (await healthz()).text(), "ok")
+  assertEquals(calls, 2)
+})
+
 Deno.test("guard: healthz is unhealthy when upstream hangs past the health timeout", async () => {
   // A hung upstream accepts the connection and never answers, as in the outage of spy4x/rostok#572.
   const hangs: typeof fetch = (_input, init) =>

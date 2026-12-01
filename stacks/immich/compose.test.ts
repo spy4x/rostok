@@ -44,6 +44,27 @@ Deno.test("immich: routers use only middlewares that add no request header", () 
   }
 })
 
+Deno.test("immich: each allowed @docker middleware is defined here and in no other stack", async () => {
+  // Traefik's Docker provider merges labels of every container on the host, so another stack that
+  // defines `hl-immich-kiosk-cors` could add a request header the tests above never see. A stack
+  // of the user's own outside the catalog stays out of reach of this test.
+  const docker = allowedMiddlewares.filter((m) => m.endsWith("@docker")).map((m) => m.slice(0, -7))
+  const definedBy = (text: string, name: string) =>
+    text.includes(`traefik.http.middlewares.${name}.`)
+  const stacks = new URL("../", import.meta.url)
+  for await (const stack of Deno.readDir(stacks)) {
+    if (!stack.isDirectory) continue
+    for await (const file of Deno.readDir(new URL(`${stack.name}/`, stacks))) {
+      if (!/^compose.*\.ya?ml$/.test(file.name)) continue
+      const text = await Deno.readTextFile(new URL(`${stack.name}/${file.name}`, stacks))
+      for (const name of docker) {
+        const here = stack.name === "immich" && file.name === "compose.yml"
+        assertEquals(definedBy(text, name), here, `${stack.name}/${file.name} and ${name}`)
+      }
+    }
+  }
+})
+
 Deno.test("immich: middlewares defined in labels set only response headers", () => {
   for (const [name, service] of Object.entries(compose.services)) {
     const defined = (service.labels ?? []).filter((l) => /^traefik\.http\.middlewares\./i.test(l))

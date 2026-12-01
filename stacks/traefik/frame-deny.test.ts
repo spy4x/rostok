@@ -49,7 +49,9 @@ function deniesFraming(name: string): boolean {
 
 /** The Traefik labels of every service in a compose file, interpolated with `env`. */
 async function labelsOf(file: URL, env: Record<string, string>): Promise<string[]> {
-  const compose = parse(await Deno.readTextFile(file)) as {
+  // An override file may clear a key with compose's `!reset` tag; it carries no label.
+  const reset = { tag: "!reset", resolve: () => null }
+  const compose = parse(await Deno.readTextFile(file), { customTags: [reset] }) as {
     services?: Record<string, { labels?: string[] | Record<string, string> }>
   }
   return Object.values(compose.services ?? {}).flatMap((service) => {

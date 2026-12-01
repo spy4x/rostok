@@ -42,7 +42,11 @@ creating your account on the server:
 docker exec -it hl-glitchtip ./manage.py createsuperuser
 ```
 
-Then sign in at `https://<GLITCHTIP_DOMAIN>`. Add more people from the Django admin at `/admin/`,
+Then sign in at `https://<GLITCHTIP_DOMAIN>` and open `/admin/` → Users. If it lists an account
+besides yours, someone signed up between the deploy and `createsuperuser`: delete that account
+before you go on.
+
+Add more people from the Django admin at `/admin/`,
 then invite them to your organization. Only a superuser can create a second organization.
 
 ## Getting a DSN for an app
