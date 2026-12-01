@@ -2,7 +2,7 @@ import { assert, assertEquals, assertStringIncludes, assertThrows } from "@std/a
 import { join } from "@std/path"
 import { loadCatalog } from "../catalog.ts"
 import {
-  assertNoKeepOwnerParent,
+  assertKeepOwnerAndVolumesDoNotNest,
   extractVolumePaths,
   generateFileMountCheckScript,
   generateVolumeCreationScript,
@@ -1084,35 +1084,35 @@ Deno.test("the healthchecks stack creates its data folder owned by the container
   })
 })
 
-Deno.test("assertNoKeepOwnerParent: matches whole path segments, not string prefixes", () => {
+Deno.test("assertKeepOwnerAndVolumesDoNotNest: matches whole path segments, not string prefixes", () => {
   // /srv/v/git is a string prefix of /srv/v/gitea/db, not a parent of it.
-  assertNoKeepOwnerParent(["/srv/v/git"], ["/srv/v/gitea/db"])
+  assertKeepOwnerAndVolumesDoNotNest(["/srv/v/git"], ["/srv/v/gitea/db"])
   // Doubled slashes and dots do not hide a parent.
   assertThrows(
-    () => assertNoKeepOwnerParent(["/srv//v/./gitea/"], ["/srv/v/gitea/db"]),
+    () => assertKeepOwnerAndVolumesDoNotNest(["/srv//v/./gitea/"], ["/srv/v/gitea/db"]),
     UserError,
     "keep-owner",
   )
 })
 
-Deno.test("assertNoKeepOwnerParent: refuses a volume inside a keepOwner folder, naming both (#335)", () => {
+Deno.test("assertKeepOwnerAndVolumesDoNotNest: refuses a volume inside a keepOwner folder, naming both (#335)", () => {
   const err = assertThrows(
-    () => assertNoKeepOwnerParent(["/srv/v/gitea/db/sub"], ["/srv/v/gitea/db"]),
+    () => assertKeepOwnerAndVolumesDoNotNest(["/srv/v/gitea/db/sub"], ["/srv/v/gitea/db"]),
     UserError,
   )
   assertStringIncludes(err.message, `"/srv/v/gitea/db/sub" is inside the keep-owner folder`)
   assertStringIncludes(err.message, `"/srv/v/gitea/db"`)
   // Doubled slashes and dots do not hide it either.
   assertThrows(
-    () => assertNoKeepOwnerParent(["/srv/v//gitea/./db/sub/"], ["/srv/v/gitea/db"]),
+    () => assertKeepOwnerAndVolumesDoNotNest(["/srv/v//gitea/./db/sub/"], ["/srv/v/gitea/db"]),
     UserError,
     "inside the keep-owner folder",
   )
 })
 
-Deno.test("assertNoKeepOwnerParent: a sibling sharing a string prefix is not inside the keepOwner folder (#335)", () => {
+Deno.test("assertKeepOwnerAndVolumesDoNotNest: a sibling sharing a string prefix is not inside the keepOwner folder (#335)", () => {
   // /srv/v/gitea/db2 starts with the string /srv/v/gitea/db but is no folder inside it.
-  assertNoKeepOwnerParent(["/srv/v/gitea/db2", "/srv/v/gitea/db"], ["/srv/v/gitea/db"])
+  assertKeepOwnerAndVolumesDoNotNest(["/srv/v/gitea/db2", "/srv/v/gitea/db"], ["/srv/v/gitea/db"])
 })
 
 Deno.test("generateVolumeCreationScript: a volume equal to its keepOwner folder is not a parent", async () => {

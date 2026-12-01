@@ -362,7 +362,10 @@ export function pathKey(path: string): string {
  * remote command; the script generator calls it too, so no caller can build
  * a script that chowns into a kept folder.
  */
-export function assertNoKeepOwnerParent(volumePaths: string[], keepOwner: string[]): void {
+export function assertKeepOwnerAndVolumesDoNotNest(
+  volumePaths: string[],
+  keepOwner: string[],
+): void {
   for (const keep of keepOwner) {
     const kept = pathComponents(keep)
     for (const volume of volumePaths) {
@@ -453,7 +456,7 @@ export function generateVolumeCreationScript(opts: VolumeScriptOptions): string 
     Object.entries(opts.owners ?? {}).map(([path, id]) => [pathKey(path), id]),
   )
   const kept = [...(opts.keepOwner ?? []), ...Object.keys(opts.owners ?? {})]
-  assertNoKeepOwnerParent(opts.volumePaths, kept)
+  assertKeepOwnerAndVolumesDoNotNest(opts.volumePaths, kept)
   const keep = new Set(kept.map(pathKey))
   const folders = opts.volumePaths.filter((p) => !files.has(p))
   const ownerOf = (path: string) => owners.get(pathKey(path))
