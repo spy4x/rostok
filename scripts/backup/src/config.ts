@@ -125,7 +125,8 @@ export class BackupConfigProcessor {
       const entries = Deno.readDirSync(dirPath)
 
       for (const entry of entries) {
-        if (entry.isFile && entry.name.endsWith(filePattern)) {
+        // An empty pattern (the stacks folder) loads no top-level file: only `<stack>/backup.ts`.
+        if (filePattern && entry.isFile && entry.name.endsWith(filePattern)) {
           const name = entry.name.replace(filePattern, "")
           try {
             const configModule = await import(`${dirPath}/${entry.name}`)

@@ -73,3 +73,34 @@ Deno.test("an invalid afterSuccess is dropped with a warning and the backup stil
     )
   }
 })
+
+Deno.test("the loader reads only <stack>/backup.ts and *.backup.ts, never other files", async () => {
+  const dir = await Deno.makeTempDir({ prefix: "backup-loader-test-" })
+  try {
+    const write = async (path: string, text: string) => {
+      await Deno.mkdir(`${dir}/${path}`.replace(/\/[^/]+$/, ""), { recursive: true })
+      await Deno.writeTextFile(`${dir}/${path}`, text)
+    }
+    const config = (name: string) => `export default { name: "${name}", sourcePaths: [] }\n`
+    // A server's stacks folder holds one folder per stack; a checkout adds top-level files.
+    await write("stacks/app/backup.ts", config("app"))
+    await write("stacks/app/backup.test.ts", config("app-test"))
+    await write("stacks/meta.test.ts", config("top-test"))
+    await write("stacks/helper.ts", config("top-helper"))
+    await write("stacks/web/compose.yml", "services: {}\n")
+    await write("configs/data.backup.ts", config("data"))
+    await write("configs/data.backup.test.ts", config("data-test"))
+    await write("configs/notes.ts", config("notes"))
+
+    const loaded = await BackupConfigProcessor.loadConfigurations(
+      `${dir}/stacks`,
+      `${dir}/configs`,
+    )
+    assertEquals(loaded.map((c) => [c.name, c.fileName, c.status]), [
+      ["app", "app/backup.ts", BackupStatus.IN_PROGRESS],
+      ["data", "data.backup.ts", BackupStatus.IN_PROGRESS],
+    ])
+  } finally {
+    await Deno.remove(dir, { recursive: true })
+  }
+})
