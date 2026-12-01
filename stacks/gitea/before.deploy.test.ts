@@ -253,3 +253,9 @@ Deno.test("postgres guard: no SSH_HOST checks this machine only when deploy says
   assertEquals(deployTargetHost(envOf({ SSH_LOCAL: "true" })), undefined)
   assertEquals(deployTargetHost(envOf({ SSH_HOST: "host.example" })), "host.example")
 })
+
+Deno.test("postgres guard: with both SSH_HOST and SSH_LOCAL=true it checks SSH_HOST, not this machine (#455)", () => {
+  const env = (key: string) =>
+    ({ SSH_HOST: "host.example", SSH_LOCAL: "true" } as Record<string, string>)[key]
+  assertEquals(deployTargetHost(env), "host.example")
+})
