@@ -52,6 +52,17 @@ export async function resolveStackFiles(
   return { files, origin: "shipped" }
 }
 
+/** The folder names in `<project>/stacks/`, or none when the project has no such folder. */
+export async function listProjectStackNames(projectDir: string): Promise<string[]> {
+  const dir = join(projectDir, "stacks")
+  if (!(await exists(dir, { isDirectory: true }))) return []
+  const names: string[] = []
+  for await (const entry of Deno.readDir(dir)) {
+    if (entry.isDirectory) names.push(entry.name)
+  }
+  return names
+}
+
 async function collectLocalFiles(
   dir: string,
   prefix: string,

@@ -786,6 +786,37 @@ Deno.test("buildHookEnv: installedStackNames never lets a key through for the wr
   assertEquals(withInstalled.env.LIBRESPEED_PASSWORD, undefined)
 })
 
+Deno.test("buildHookEnv: a TRAEFIK_EXTRA_SECRET line does not reach traefik's hooks while stacks/traefik-extra/ exists (#475)", () => {
+  // An old `traefik-extra` stack, removed with its values kept in .env and its project folder
+  // left in place: its keys carry traefik's own prefix too, but belong to traefik-extra.
+  const ctx: HookContext = {
+    ...BASE_CTX,
+    serverEnv: { TRAEFIK_EXTRA_SECRET: "secret", TRAEFIK_ACME_EMAIL: "ops@example.com" },
+    deployAs: "traefik",
+    installedStackNames: ["traefik"],
+    projectStackNames: ["traefik-extra"],
+  }
+  const { env, warnings } = buildHookEnv(ctx, "traefik", {})
+  assertEquals(env.TRAEFIK_EXTRA_SECRET, undefined)
+  assertEquals(env.TRAEFIK_ACME_EMAIL, "ops@example.com")
+  // The key belongs to a known stack, so dropping it is routine, like #234's.
+  assertEquals(warnings, [])
+})
+
+Deno.test("buildHookEnv: a nested-name stack known nowhere cannot be told apart, so its keys still reach the shorter stack (#475)", () => {
+  // Neither config.json, the project's stacks/ nor the catalog names traefik-extra any more:
+  // TRAEFIK_EXTRA_SECRET then looks like any other traefik key, and the hook gets it.
+  const ctx: HookContext = {
+    ...BASE_CTX,
+    serverEnv: { TRAEFIK_EXTRA_SECRET: "secret" },
+    deployAs: "traefik",
+    installedStackNames: ["traefik"],
+    projectStackNames: [],
+  }
+  const { env } = buildHookEnv(ctx, "traefik", {})
+  assertEquals(env.TRAEFIK_EXTRA_SECRET, "secret")
+})
+
 Deno.test("buildHookEnv: contract keys beat both a .env value and the parent environment", () => {
   const ctx: HookContext = {
     ...BASE_CTX,

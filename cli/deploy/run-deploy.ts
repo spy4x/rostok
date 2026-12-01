@@ -89,7 +89,7 @@ import { checkLocalDeployPaths, checkLocalDockerEndpoint } from "./local-server.
 import { checkDockerGroup, checkRemotePathsNotNested, needsRemoteSudo } from "./docker-preflight.ts"
 import { CONFIG_HASH_FILE, configHashCompose } from "./config-hash.ts"
 import { CPU_CAP_FILE, cpuCapCompose, HOST_CPUS_SCRIPT, parseHostCpus } from "./cpu-cap.ts"
-import { type ResolvedStackFiles, resolveStackFiles } from "./stack-files.ts"
+import { listProjectStackNames, type ResolvedStackFiles, resolveStackFiles } from "./stack-files.ts"
 import { parseServerConfig, validateStackConfigs } from "./validate-stack-config.ts"
 import { type HookContext, runHook } from "./hooks.ts"
 import {
@@ -290,6 +290,9 @@ export async function runDeploy(
   // scoping (a single-stack deploy must still know every OTHER stack
   // that's supposed to keep existing on the server).
   const allStackNames = (config.stacks ?? []).map((s) => s.name)
+  // #475: the project's stacks/ folders, installed or not, so a hook never gets the keys of a
+  // nested-name stack a project still has a folder for.
+  const projectStackNames = await listProjectStackNames(cwd)
 
   let stacks = config.stacks ?? []
   if (opts.stack !== undefined) {
@@ -471,6 +474,7 @@ export async function runDeploy(
         pathApps: PATH_APPS,
         deployAs,
         installedStackNames: allStackNames,
+        projectStackNames,
         stackEnvs,
         volumesPath: VOLUMES_PATH,
       }
@@ -804,6 +808,7 @@ export async function runDeploy(
         pathApps: PATH_APPS,
         deployAs,
         installedStackNames: allStackNames,
+        projectStackNames,
         stackEnvs,
         volumesPath: VOLUMES_PATH,
       }
