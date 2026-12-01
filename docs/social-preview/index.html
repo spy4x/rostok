@@ -72,7 +72,8 @@
         border-radius: 10px;
         background: var(--panel);
         font-family: var(--mono);
-        font-size: 16px;
+        font-size: 15px;
+        line-height: 1.5;
         white-space: nowrap;
         color: var(--green);
       }
@@ -130,7 +131,7 @@
       <h1>rostok 🌱</h1>
       <p class="pitch">Scaffold a self-hosted homelab from a curated catalog.</p>
       <p class="sub">Pick Docker Compose stacks, keep secrets encrypted in Git, deploy over SSH.</p>
-      <p class="install">deno install -g -A -n rostok jsr:@rostok/cli</p>
+      <p class="install">deno install -A --global --minimum-dependency-age=0<br>-n rostok --force jsr:@rostok/cli</p>
     </main>
     <div class="terminal" aria-hidden="true">
       <div class="bar"><span></span><span></span><span></span></div>

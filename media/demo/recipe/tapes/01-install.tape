@@ -1,7 +1,7 @@
 # Install rostok. The download in the middle is cut; the caption covers the whole shot.
 Show
 Sleep 800ms
-Type "deno install -g -A -n rostok jsr:@rostok/cli"
+Type "deno install -A --global --minimum-dependency-age=0 -n rostok --force jsr:@rostok/cli"
 Sleep 800ms
 Enter
 Sleep 800ms
