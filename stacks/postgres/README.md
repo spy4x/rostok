@@ -60,7 +60,9 @@ version (`18/docker`), so the stack mounts the parent, `/var/lib/postgresql`. De
 folder's owner alone (`keepOwner`): the image sets it on first start.
 
 The backup stops `hl-postgres`, copies `${VOLUMES_PATH}/postgres` with Restic and starts it again,
-so the copy is consistent. To restore, stop `hl-postgres`, restore that folder as the nightly
+so the copy is consistent. While it is stopped, every app that uses this database loses its
+connection, every night for as long as the copy takes: make those apps reconnect on their own,
+and set the backup's cron line to a quiet hour. To restore, stop `hl-postgres`, restore that folder as the nightly
 backup runs (`deno run -A --env-file=<env file> scripts/backup/restore.ts postgres`), and start
 it: the database comes back as it was at the backup.
 

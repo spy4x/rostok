@@ -55,7 +55,8 @@ monitoring stacks work together: [monitoring](monitoring.md).
   manager (archived upstream; use quantum-filebrowser)
 - [quantum-filebrowser](../../stacks/quantum-filebrowser/README.md) —
   web-based file manager, the maintained File Browser fork
-- [metube](../../stacks/metube/README.md) — YouTube/bandcamp downloader
+- [metube](../../stacks/metube/README.md) — YouTube/bandcamp downloader,
+  behind an Authelia sign-in
 
 ### Communication
 
@@ -96,8 +97,9 @@ monitoring stacks work together: [monitoring](monitoring.md).
   LLMs
 - [ollama](../../stacks/ollama/README.md) — local LLM runner
 - [piped](../../stacks/piped/README.md) — YouTube/fediverse frontend
-  (Invidious alternative)
-- [searxng](../../stacks/searxng/README.md) — meta-search engine
+  (Invidious alternative), behind an Authelia sign-in
+- [searxng](../../stacks/searxng/README.md) — meta-search engine,
+  behind an Authelia sign-in
 - [umami](../../stacks/umami/README.md) — privacy-friendly analytics
 - [usememos](../../stacks/usememos/README.md) — note-taking
   (self-hosted)
