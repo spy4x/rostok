@@ -106,13 +106,11 @@ class BackupRunner {
       const backupStartTime = Date.now()
       log(`--------- ${backup.name} ---------`)
 
-      // Skip if configuration is already failed
-      if (backup.status === BackupStatus.ERROR) {
-        continue
-      }
-
-      // Validate configuration
-      if (!BackupConfigProcessor.validateAndNormalize(backup)) {
+      // Skip a config that failed to load or does not validate; the report still gets its time.
+      if (
+        backup.status === BackupStatus.ERROR || !BackupConfigProcessor.validateAndNormalize(backup)
+      ) {
+        backup.durationMs = Date.now() - backupStartTime
         continue
       }
 
@@ -158,9 +156,18 @@ class BackupRunner {
       backup.error = `Unexpected error: ${error}`
       backup.errorAtStep = "workflow"
     } finally {
-      // Always restart containers, even if backup failed
+      // Always restart containers, even if backup failed. An exception here (no `docker` to run)
+      // fails this backup only: the remaining backups and the report must still run.
       if (backup.containers?.stop && backup.containers.stop.length > 0) {
-        await this.operations.manageContainers(backup, "start")
+        try {
+          await this.operations.manageContainers(backup, "start")
+        } catch (error) {
+          const err = `Could not start containers: ${error}`
+          console.error(`[START] ${err}`)
+          backup.status = BackupStatus.ERROR
+          backup.error = backup.error ? `${backup.error}; ${err}` : err
+          backup.errorAtStep ??= "start"
+        }
       }
     }
   }
