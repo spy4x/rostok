@@ -32,7 +32,8 @@ const GUARD = `[ -z "$FAKE_BIN_DEPTH" ] || exit 99; export FAKE_BIN_DEPTH=1`
  * call to `$FAKE_LOG`, and the SQL of the quiet `psql -q` call too; `run` makes the new
  * cluster's folder in `$FAKE_NEW`. `FAKE_RESTORE=error` makes the restore report an error,
  * `FAKE_DUMP=short` cuts the dump short, `FAKE_PS=none` lists no running app; `FAKE_SIGNAL=run`
- * sends TERM to the script from `run`, `FAKE_KILL=dump` sends KILL from the dump.
+ * sends TERM to the script from `run`, `FAKE_KILL=dump` sends KILL from the dump, and
+ * `inspect` of the container `$FAKE_GONE` fails as if it no longer existed.
  */
 const FAKE_DOCKER = `printf '%s\\n' "$*" >>"$FAKE_LOG"
 case "$1" in
@@ -42,7 +43,7 @@ inspect)
   *.State.Running*) echo true ;;
   *.Config.Env*) printf 'POSTGRES_USER=app\\nPOSTGRES_PASSWORD=${PASSWORD}\\nPOSTGRES_DB=app\\n' ;;
   *compose.project*) echo gitea ;;
-  *.Id*) echo 0123456789abcdef ;;
+  *.Id*) [ "$4" != "$FAKE_GONE" ] || exit 1; echo 0123456789abcdef ;;
   esac ;;
 ps) [ "$FAKE_PS" = none ] || echo fedcba987654 ;;
 exec)
@@ -276,6 +277,17 @@ for (const shell of SHELLS) {
       assertEquals(again.code, 1, again.all)
       assertStringIncludes(again.all, "still stopped. To start them: docker start fedcba987654")
       assertStringIncludes(again.log, "start fedcba987654")
+      assertEquals((await names(`${root}/gitea`)).includes(STOPPED), false, again.all)
+    })
+  })
+
+  Deno.test(`upgrade.sh (${sh}): a stopped app that was recreated since is dropped, not started`, async () => {
+    await withOldData(async (root) => {
+      await Deno.writeTextFile(`${root}/gitea/${STOPPED}`, "gone12345678\n")
+      const again = await upgrade(shell, root, { FAKE_GONE: "gone12345678", FAKE_DUMP: "short" })
+      assertEquals(again.code, 1, again.all)
+      assertEquals(again.all.includes("still stopped"), false, again.all)
+      assertEquals(again.log.includes("start gone12345678"), false, again.log)
       assertEquals((await names(`${root}/gitea`)).includes(STOPPED), false, again.all)
     })
   })
