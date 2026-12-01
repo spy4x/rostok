@@ -37,7 +37,8 @@ esac
 interface Harness {
   dir: string
   live: string
-  run: () => Promise<{ code: number; output: string }>
+  /** Runs restore.ts and answers its question with `answer` (default "yes") on stdin. */
+  run: (answer?: string) => Promise<{ code: number; output: string }>
   docker: () => string[]
 }
 
@@ -92,7 +93,7 @@ async function withServer(fn: (h: Harness) => Promise<void>): Promise<void> {
     await Deno.writeTextFile(join(bin, "restic"), fakeRestic(dir), { mode: 0o755 })
     await Deno.writeTextFile(join(dir, "docker.log"), "")
 
-    const run = async () => {
+    const run = async (answer = "yes") => {
       const child = new Deno.Command(Deno.execPath(), {
         args: ["run", "-A", SCRIPT, "seed", "a1b2c3d4"],
         env: {
@@ -111,7 +112,7 @@ async function withServer(fn: (h: Harness) => Promise<void>): Promise<void> {
         stderr: "piped",
       }).spawn()
       const writer = child.stdin.getWriter()
-      await writer.write(new TextEncoder().encode("yes\n"))
+      await writer.write(new TextEncoder().encode(`${answer}\n`))
       await writer.close()
       const { code, stdout, stderr } = await child.output()
       const decode = (b: Uint8Array) => new TextDecoder().decode(b)
@@ -168,6 +169,20 @@ Deno.test("restore script: a failed stop leaves the data in place and starts the
     assertLiveUntouched(live)
     assertEquals(docker(), ["stop seed-db", "stop seed-app", "start seed-db", "start seed-app"])
   })
+})
+
+Deno.test("restore script: any answer other than yes cancels and touches nothing", async () => {
+  for (const answer of ["no", "y", "", "yes please", "ye"]) {
+    await withServer(async ({ dir, live, run, docker }) => {
+      const { code, output } = await run(answer)
+      assertEquals(code, 0, output)
+      assert(output.includes("Restore cancelled"), `answer ${JSON.stringify(answer)}: ${output}`)
+      assertLiveUntouched(live)
+      assertEquals(docker(), [])
+      const restic = Deno.readTextFileSync(join(dir, "restic.log"))
+      assert(!restic.includes(" restore "), `answer ${JSON.stringify(answer)} unpacked: ${restic}`)
+    })
+  }
 })
 
 Deno.test("restore script: a failed unpack stops nothing and changes no data", async () => {
