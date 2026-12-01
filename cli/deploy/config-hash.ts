@@ -32,17 +32,25 @@ interface ComposeDoc {
 export type ReadStackFile = (relativePath: string) => Promise<Uint8Array | undefined>
 
 /**
- * The stack-relative path of a bind mount's source when it is a plain
- * `./` path inside the stack directory, else `undefined`: a named volume,
- * an absolute path, a path with `..` or an interpolated `${...}`.
+ * The stack-relative path of a bind mount's source when it is a plain path
+ * inside the stack directory, else `undefined`. Inside means `./<path>`, or
+ * `${PATH_APPS}/stacks/<stackName>/<path>`, where deploy syncs the staged
+ * stack folder (#643). Anything else is left out: a named volume, another
+ * absolute path, a path with `..` or any other `$` interpolation.
  */
-function stackMountSource(entry: unknown): string | undefined {
-  const source = typeof entry === "string"
+function stackMountSource(entry: unknown, stackName?: string): string | undefined {
+  const raw = typeof entry === "string"
     ? entry.split(":")[0]
     : (entry as { type?: unknown; source?: unknown } | null)?.type === "bind"
     ? (entry as { source?: unknown }).source
     : undefined
-  if (typeof source !== "string" || !source.startsWith("./") || source.includes("$")) return
+  if (typeof raw !== "string") return
+  const synced = stackName === undefined
+    ? undefined
+    : [`\${PATH_APPS}/stacks/${stackName}/`, `$PATH_APPS/stacks/${stackName}/`]
+      .find((prefix) => raw.startsWith(prefix))
+  const source = synced ? `./${raw.slice(synced.length)}` : raw
+  if (!source.startsWith("./") || source.includes("$")) return
   const parts = source.slice(2).split("/").filter((p) => p && p !== ".")
   if (parts.length === 0 || parts.includes("..")) return
   return parts.join("/")
@@ -62,19 +70,36 @@ function stackMountSource(entry: unknown): string | undefined {
  *
  * With `readStackFile`, the hash also covers every single file a service
  * bind-mounts from the stack directory (`./config.toml:/config.toml`), read
- * through it, so a changed rendered file recreates the service (#600). A
- * folder mount is left out: its contents stay visible in the container.
+ * through it, so a changed rendered file recreates the service (#600). With
+ * `stackName` too, that includes a mount written as
+ * `${PATH_APPS}/stacks/<stackName>/settings.yml` (#643). A folder mount is
+ * left out: its contents stay visible in the container.
+ *
+ * A compose file the `yaml` package rejects gives `undefined` and a
+ * warning, never an error: the label is a convenience, and `docker compose`
+ * judges the file itself (#643).
  */
 export async function configHashCompose(
   composeTexts: string[],
   env: Record<string, string>,
   readStackFile?: ReadStackFile,
+  stackName?: string,
 ): Promise<string | undefined> {
   const contents = new Map<string, string>()
   const mounts = new Map<string, Set<string>>()
   const fileMounts = new Map<string, Set<string>>()
   for (const text of composeTexts) {
-    const doc = (parse(text) ?? {}) as ComposeDoc
+    let doc: ComposeDoc
+    try {
+      doc = (parse(text) ?? {}) as ComposeDoc
+    } catch (error) {
+      console.error(
+        `⚠️  Could not parse a compose file of ${stackName ?? "a stack"} ` +
+          `(${error instanceof Error ? error.message.split("\n")[0] : error}); ` +
+          `its services get no config-hash label, so a changed config may not recreate them.`,
+      )
+      return undefined
+    }
     for (const [name, config] of Object.entries(doc.configs ?? {})) {
       if (typeof config?.content === "string") contents.set(name, config.content)
     }
@@ -88,7 +113,7 @@ export async function configHashCompose(
         mounts.get(service)!.add(source)
       }
       for (const entry of readStackFile ? def?.volumes ?? [] : []) {
-        const path = stackMountSource(entry)
+        const path = stackMountSource(entry, stackName)
         if (!path) continue
         if (!fileMounts.has(service)) fileMounts.set(service, new Set())
         fileMounts.get(service)!.add(path)
