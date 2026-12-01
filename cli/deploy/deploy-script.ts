@@ -174,7 +174,9 @@ const RECREATE_VAR = "rostok_recreate"
  * markers `parseDeployResults` reads back.
  *
  * It runs in two parts. The first starts every stack with `up -d`; a stack
- * whose `up` fails is marked failed there. A stack gets `up -d
+ * whose `up` fails is marked failed there. `up`'s output is printed
+ * indented, like the container logs below, so no line of it starts with a
+ * marker (#456). A stack gets `up -d
  * --force-recreate` instead when one of its containers was created from
  * another folder than `<pathApps>/stacks/<stack>` (#384): compose leaves a
  * container with an unchanged configuration as it is, so it would keep the
@@ -216,6 +218,7 @@ export function generateDeployScript(
 
   for (const [index, stackConfig] of stacks.entries()) {
     const upVar = `rostok_up_${index}`
+    const upRcVar = `rostok_up_rc_${index}`
     const startedVar = `rostok_started_${index}`
     const beforeVar = `rostok_before_${index}`
     const suspectVar = `rostok_suspect_${index}`
@@ -350,8 +353,12 @@ if [ -n "\$rostok_moved" ]; then
   if [ -n "\$${RECREATE_VAR}" ]; then printf '%s\\n' "\$${RECREATE_VAR}"; fi
 fi
 ${startedVar}=\$(date -u +%Y-%m-%dT%H:%M:%S)
-${compose} up -d --build \${${RECREATE_VAR}:+--force-recreate} 2>&1
-if [ $? -eq 0 ]; then
+# up's output is indented, so a line a build step prints is never read as
+# one of this script's markers (#456). Its exit code comes back on fd 3,
+# since sh has no pipefail; fd 4 carries the indented output past the
+# command substitution, so it still streams.
+{ ${upRcVar}=\$( { { ${compose} up -d --build \${${RECREATE_VAR}:+--force-recreate} 2>&1; printf '%s' "\$?" >&3; } | sed 's/^/  /' >&4; } 3>&1 ); } 4>&1
+if [ "\$${upRcVar}" = 0 ]; then
   ${upVar}=1
 else
   ${upVar}=
