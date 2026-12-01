@@ -74,7 +74,9 @@ async function withServer(
         const value = Deno.env.get(key)
         if (value) env[key] = value
       }
-      // --deny-net: any push, to ntfy or anywhere else, would fail the run's network access.
+      // --deny-net keeps the run off the network. A refused push would not fail the run (a failed
+      // notification only logs an error), so the skip message asserted below is what shows that
+      // no ntfy push was tried.
       const { code, stdout, stderr } = await new Deno.Command(Deno.execPath(), {
         args: ["run", "-A", "--deny-net", `${REPO_ROOT}scripts/backup/+main.ts`],
         cwd: REPO_ROOT,
