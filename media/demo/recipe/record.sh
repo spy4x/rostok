@@ -18,6 +18,13 @@ echo "takes go to $WORK"
 # vhs, tmux, the container and the browser never inherit it.
 TOKEN="${HETZNER_CLOUD_API_TOKEN:?HETZNER_CLOUD_API_TOKEN is not set (see README.md)}"
 unset HETZNER_CLOUD_API_TOKEN
+# Deno's "new release" banner must not show in a shot.
+export DENO_NO_UPDATE_CHECK=1
+# The stacks the captions name, found in the picker by name. Worked out before any server is
+# rented, so a stack missing from the catalog stops the run for free.
+PICKS=(traefik omni-tools)
+moves="$(cd "$REPO" && deno run --frozen "$HERE/pick.ts" "${PICKS[@]}")"
+mapfile -t MOVES <<< "$moves"
 SOCK="rostokdemo$$"
 NAME="rostok-demo-$$"
 IMAGE="localhost/rostok-demo:1"
@@ -52,7 +59,7 @@ take() { # <name> <timeout seconds>
   cat "$HERE/tapes/settings.tape" "$HERE/tapes/$1.tape" | sed \
     -e "s|@@OUT@@|$WORK/$1.mp4|" -e "s|@@ATTACH@@|tmux -L $SOCK attach -t demo|" \
     -e "s|@@SSH@@|root@$IP|" -e "s|@@DOMAIN@@|$DOMAIN|" -e "s|@@EMAIL@@|jane@$DOMAIN|" \
-    > "$WORK/$1.tape"
+    -e "s|@@MOVE1@@|${MOVES[0]}|" -e "s|@@MOVE2@@|${MOVES[1]}|" > "$WORK/$1.tape"
   echo "recording $1"
   (cd "$WORK" && capped timeout "$2" vhs "$1.tape" > "$1.log" 2>&1) ||
     { tail -20 "$WORK/$1.log"; return 1; }
@@ -68,7 +75,7 @@ echo "server $IP, domain $DOMAIN"
 # install, the home folder and the SSH key are the container's, never this machine's.
 cp "$HERE/bashrc" "$WORK/vm/bashrc"
 tmux -L "$SOCK" -f /dev/null new-session -d -s demo -x 100 -y 24 \
-  "podman run -it --rm --name $NAME --userns=keep-id --pids-limit=500 --memory=8g \
+  "podman run -it --rm --name $NAME -e DENO_NO_UPDATE_CHECK=1 --userns=keep-id --pids-limit=500 --memory=8g \
    -v $WORK/vm:/demo:ro,Z --entrypoint bash $IMAGE --rcfile /demo/bashrc -i"
 tmux -L "$SOCK" set -g status off
 tmux -L "$SOCK" set -g escape-time 0
@@ -77,11 +84,15 @@ tmux -L "$SOCK" set -g default-terminal xterm-256color
 for t in 01-install 02-wizard 03-server 04-defaults 05-pick; do
   take "$t" 600
 done
-# The pick moves by count: make sure it ticked the two stacks the captions name, and only them.
-picked="$(tmux -L "$SOCK" capture-pane -p -t demo | grep -c '✔' || true)"
-if [ "$picked" != 2 ] || ! tmux -L "$SOCK" capture-pane -p -t demo | grep -q '✔ traefik' ||
-  ! tmux -L "$SOCK" capture-pane -p -t demo | grep -q '✔ omni-tools'; then
-  echo "the picker did not tick exactly traefik and omni-tools: fix the counts in tapes/05-pick.tape"
+# The moves follow this checkout's catalog, and the demo installs the published one: make sure the
+# picker ticked the stacks the captions name, and only them.
+pane="$(tmux -L "$SOCK" capture-pane -p -t demo)"
+picked="$(grep -c '✔' <<< "$pane" || true)"
+for p in "${PICKS[@]}"; do
+  grep -q "✔ $p " <<< "$pane" || picked=""
+done
+if [ "$picked" != "${#PICKS[@]}" ]; then
+  echo "the picker did not tick exactly ${PICKS[*]}: is the published catalog this checkout's?"
   exit 1
 fi
 for t in 06-written 07-deploy; do
@@ -114,7 +125,8 @@ for _ in $(seq 1 60); do
 done
 curl -sf --max-time 10 -o /dev/null "$URL"
 echo "$URL" > "$WORK/url"
-(cd "$REPO" && capped timeout 300 deno run --no-lock -A "$HERE/browser.ts" "$URL" "$WORK")
+(cd "$REPO" && capped timeout 300 deno run --config "$HERE/browser.deno.json" --frozen -A \
+  "$HERE/browser.ts" "$URL" "$WORK")
 echo "recorded every take in $WORK"
 # The server is not needed for encoding: delete it now rather than at exit.
 trap - EXIT INT TERM HUP
