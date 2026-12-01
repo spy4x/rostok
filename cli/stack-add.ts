@@ -51,6 +51,7 @@ import {
 } from "./server-keys.ts"
 import { serverNotFoundMessage, UserError } from "./errors.ts"
 import type { resolveStackFiles } from "./deploy/stack-files.ts"
+import { parseServerConfig } from "./deploy/validate-stack-config.ts"
 import { type ComposeImage, ComposeReadError, stackImages } from "./images/compose-images.ts"
 import { pinImages } from "./images/pin.ts"
 import { resolveImagePolicy } from "./images/policy.ts"
@@ -149,7 +150,7 @@ export async function stackAdd(
   // stack's (`traefik-extra` next to `traefik`) would hand its keys to
   // the other stack's hooks. Deploy refuses it too (validateStackConfigs);
   // the bundled catalog counts even under --catalog, since deploy checks it.
-  const installed = (await readServerConfig(serverDir)).stacks.map((s) => s.name)
+  const installed = (await readServerConfig(serverDir, cwd)).stacks.map((s) => s.name)
   const nestedWith = nestedStackKeyPrefixOwner(entry.name, [
     ...installed,
     ...catalog.map((e) => e.name),
@@ -179,7 +180,7 @@ export async function stackAdd(
   // stack requires traefik) gets that dependency added first, on the
   // same server, before its own variables are resolved. Non-interactive
   // mode adds it automatically and says so; interactive mode asks.
-  const missingRequires = await unmetRequires(serverDir, entry)
+  const missingRequires = await unmetRequires(serverDir, entry, cwd)
   const declinedRequires: string[] = []
   const confirmFn = opts.confirmFn ?? defaultConfirmFn
   for (const requiredName of missingRequires) {
@@ -410,7 +411,7 @@ export async function stackAdd(
   await writeEnvFilePreservingFormat(envPath, writtenEntries)
 
   // Update servers/<server>/config.json with the stack list.
-  await updateServerConfig(serverDir, entry)
+  await updateServerConfig(serverDir, entry, cwd)
 
   // Re-encrypt servers/<server>/.env → .env.age (non-fatal).
   await reencryptAfterWrite(cwd)
@@ -450,24 +451,35 @@ function resolvedSkipContext(
 
 export type ServerConfigFile = { stacks: { name: string }[] }
 
-/** Read servers/<n>/config.json's stack list. Missing file → empty list. */
-export async function readServerConfig(serverDir: string): Promise<ServerConfigFile> {
+/**
+ * Read servers/<n>/config.json's stack list. Missing file → empty list. Malformed JSON, or JSON
+ * that is not an object, is a `UserError` naming the file relative to the project root `cwd`.
+ */
+export async function readServerConfig(
+  serverDir: string,
+  cwd: string,
+): Promise<ServerConfigFile> {
   const configPath = join(serverDir, "config.json")
+  let text: string
   try {
-    const text = await Deno.readTextFile(configPath)
-    const cfg = JSON.parse(text)
-    if (!Array.isArray(cfg.stacks)) cfg.stacks = []
-    return cfg
+    text = await Deno.readTextFile(configPath)
   } catch (err) {
     if (err instanceof Deno.errors.NotFound) return { stacks: [] }
     throw err
   }
+  const cfg = parseServerConfig(text, configPath, cwd)
+  if (!Array.isArray(cfg.stacks)) cfg.stacks = []
+  return cfg as ServerConfigFile
 }
 
 /** Read or create servers/<n>/config.json with the new stack entry. */
-async function updateServerConfig(serverDir: string, entry: CatalogEntry): Promise<void> {
+async function updateServerConfig(
+  serverDir: string,
+  entry: CatalogEntry,
+  cwd: string,
+): Promise<void> {
   const configPath = join(serverDir, "config.json")
-  const cfg = await readServerConfig(serverDir)
+  const cfg = await readServerConfig(serverDir, cwd)
   if (!cfg.stacks.some((s) => s.name === entry.meta.name)) {
     cfg.stacks.push({ name: entry.meta.name })
   }
@@ -479,10 +491,14 @@ async function updateServerConfig(serverDir: string, entry: CatalogEntry): Promi
  * stack list (#212 point 1). Empty when the stack declares no
  * requirements or every one of them is already present.
  */
-async function unmetRequires(serverDir: string, entry: CatalogEntry): Promise<string[]> {
+async function unmetRequires(
+  serverDir: string,
+  entry: CatalogEntry,
+  cwd: string,
+): Promise<string[]> {
   const required = entry.meta.requires ?? []
   if (required.length === 0) return []
-  const cfg = await readServerConfig(serverDir)
+  const cfg = await readServerConfig(serverDir, cwd)
   const present = new Set(cfg.stacks.map((s) => s.name))
   return required.filter((name) => !present.has(name))
 }

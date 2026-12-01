@@ -16,6 +16,7 @@ import { join } from "@std/path"
 import { serverDirFor } from "../server-keys.ts"
 import { serverNotFoundMessage, UserError } from "../errors.ts"
 import { runDeploy } from "../deploy/run-deploy.ts"
+import { parseServerConfig } from "../deploy/validate-stack-config.ts"
 
 export interface DeployValidateResult {
   ok: boolean
@@ -64,14 +65,12 @@ export async function validateDeployArgs(
   }
 
   // 3. If stack arg given, verify it's listed.
-  let config: { stacks?: { name: string }[] } = {}
+  let config: { stacks?: { name: string }[] }
   try {
-    config = JSON.parse(configText)
+    config = parseServerConfig(configText, configPath, cwd)
   } catch (err) {
-    return {
-      ok: false,
-      error: `${configPath} is not valid JSON: ${err instanceof Error ? err.message : err}`,
-    }
+    if (err instanceof UserError) return { ok: false, error: err.message }
+    throw err
   }
   const availableStacks = (config.stacks ?? []).map((s) => s.name)
   if (availableStacks.length === 0) {

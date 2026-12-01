@@ -39,21 +39,29 @@ function validateStackValue(value: string, field: string, configPath: string): v
  * Parse the text of a server's `config.json`. Malformed JSON is a `UserError` naming the file,
  * relative to the project root `cwd`, and the parse error. The file's contents never reach the
  * message: V8's "Unexpected token" error quotes the token and the input, so only its first two
- * words are kept. The other V8 parse errors give a position and no input.
+ * words are kept. The other V8 parse errors give a position and no input. Valid JSON that is not
+ * an object (`null`, `[]`, a number) is a `UserError` too.
  */
 export function parseServerConfig(
   text: string,
   configPath: string,
   cwd: string,
 ): { stacks?: StackConfig[] } {
+  let parsed: unknown
   try {
-    return JSON.parse(text)
+    parsed = JSON.parse(text)
   } catch (err) {
     // "Unexpected token 'x', "...input..." is not valid JSON" quotes the token and the input.
     const reason = (err instanceof Error ? err.message : String(err))
       .replace(/^Unexpected token .*$/s, "Unexpected token")
     throw new UserError(`${relative(cwd, configPath)} is not valid JSON: ${reason}.`)
   }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new UserError(
+      `${relative(cwd, configPath)} must hold a JSON object, such as {"stacks": []}.`,
+    )
+  }
+  return parsed
 }
 
 /** Refuse a stack's optional `field` when it is set to something other than a `type` value. */
