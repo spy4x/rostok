@@ -345,3 +345,12 @@ Deno.test("keysWithUnsafeDollar: accepts single quotes, $$ escapes, literal $, c
     [],
   )
 })
+
+Deno.test("mergeEnvPreservingFormat: an export KEY= line is the same key as KEY (#458)", () => {
+  const text = "export TOKEN=secret\nexport KEEP=1\n"
+  assertEquals(mergeEnvPreservingFormat(text, [], new Set(["TOKEN"])), "export KEEP=1\n")
+  assertEquals(
+    mergeEnvPreservingFormat(text, [{ key: "KEEP", value: "2" }]),
+    "export TOKEN=secret\nexport KEEP=2\n",
+  )
+})
