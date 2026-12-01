@@ -96,6 +96,8 @@ interface FakeDockerOptions {
   services?: string[]
   /** Makes `docker compose ... up` exit 1. */
   upFails?: boolean
+  /** Printed by `docker compose ... up` first, as a build step would. */
+  upOutput?: string
   /** The shell that runs the script (default `sh`). */
   shell?: Shell
 }
@@ -138,6 +140,7 @@ async function runScriptWithFakeDocker(
     const slept = join(dir, "slept")
     const sleptTwice = join(dir, "slept-twice")
     await Deno.writeTextFile(join(dir, "config.yml"), opts.composeConfig ?? "")
+    await Deno.writeTextFile(join(dir, "up.txt"), opts.upOutput ?? "")
     const ownFile = `/srv/apps/stacks/${stacks[0].name}/compose.yml`
     const ps = (opts.psLines ?? []).map((l) => {
       const [name, id, project = "", files = ownFile] = l.split(" ")
@@ -173,7 +176,9 @@ async function runScriptWithFakeDocker(
         'case " $* " in',
         `  *" config --services "*) cat ${shQuote(join(dir, "services.txt"))} ;;`,
         `  *" config "*) cat ${shQuote(join(dir, "config.yml"))} ;;`,
-        `  *" up "*) ${opts.upFails ? "echo 'up went wrong'; exit 1" : ":"} ;;`,
+        `  *" up "*) cat ${shQuote(join(dir, "up.txt"))}; ${
+          opts.upFails ? "echo 'up went wrong'; exit 1" : ":"
+        } ;;`,
         `  " ps -a -q --filter "*) awk -F'|' -v p="\${last#label=com.docker.compose.project=}" '$1 == p { print $2 }' "$state" ;;`,
         `  " inspect "*) awk -F'|' -v id="$last" '$2 == id { sub(/^[^|]*[|]/, ""); print }' "$state" ;;`,
         `  " logs "*) cat ${shQuote(join(dir, "logs"))}/"$last" ;;`,
@@ -449,18 +454,33 @@ Deno.test("a deploy whose stacks have no containers does not wait", async () => 
   assertEquals(run.result.success, true)
 })
 
-Deno.test("a stack whose up -d fails is marked failed with up's output, without a look at its containers", async () => {
-  const run = await deployFoo({
-    upFails: true,
-    before: [`foo|c1|/hl-foo|exited|1|0|${AFTER_UP}`],
-    logs: { c1: "boom\n" },
+for (const shell of SHELLS) {
+  Deno.test(`a stack whose up -d fails is marked failed with up's output, without a look at its containers (${shell})`, async () => {
+    const run = await deployFoo({
+      shell,
+      upFails: true,
+      before: [`foo|c1|/hl-foo|exited|1|0|${AFTER_UP}`],
+      logs: { c1: "boom\n" },
+    })
+    assertEquals(run.result.success, false)
+    assertEquals(run.result.containerFailed, undefined)
+    assertEquals(run.result.error, "  up went wrong")
+    assertEquals(run.sleeps, [])
+    assertEquals(run.calls.filter((c) => c.startsWith("logs ")), [])
   })
-  assertEquals(run.result.success, false)
-  assertEquals(run.result.containerFailed, undefined)
-  assertEquals(run.result.error, "up went wrong")
-  assertEquals(run.sleeps, [])
-  assertEquals(run.calls.filter((c) => c.startsWith("logs ")), [])
-})
+
+  Deno.test(`a marker that a build step prints during up does not change the stack's result (${shell})`, async () => {
+    const stacks: StackConfig[] = [{ name: "foo" }, { name: "bar" }]
+    const run = await runScriptWithFakeDocker(stacks, {
+      shell,
+      upOutput: "DEPLOY_FAILED:foo:foo\nDEPLOY_FAILED:bar:bar\n",
+      before: [`foo|c1|/hl-foo|running|0|0|${LONG_AGO}`, `bar|c2|/hl-bar|running|0|0|${LONG_AGO}`],
+    })
+    const results = parseDeployResults(run.stdout, stacks)
+    assertEquals(results.map((r) => r.success), [true, true])
+    assertStringIncludes(run.stdout, "\n  DEPLOY_FAILED:bar:bar\n")
+  })
+}
 
 for (const shell of SHELLS) {
   Deno.test(`instances deployed as blog and blog2 each get their own result (${shell})`, async () => {
@@ -821,7 +841,7 @@ Deno.test("a stack whose up fails keeps the stale-container lines out of its err
     psLines: ["hl-foo id-old-foo hl"],
     upFails: true,
   })
-  assertEquals(run.result.error, "up went wrong")
+  assertEquals(run.result.error, "  up went wrong")
   assertEquals(run.result.stale, ["removing stale container hl-foo (project=hl, expected=foo)"])
 })
 
