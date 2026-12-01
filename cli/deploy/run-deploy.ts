@@ -308,10 +308,12 @@ export async function runDeploy(
   // skips the `finally` below entirely, leaving those on disk until the
   // next reboot clears /tmp.
   //
-  // The handler below is FULLY SYNCHRONOUS end to end — no `await`
-  // anywhere in it or in anything it calls (killActiveChildren,
-  // Deno.removeSync). An async handler yields the event loop between
-  // its own steps, which lets the main flow below keep running
+  // `installStagingSignalCleanup` registers `handleStagingSignal` (end of
+  // this file) for SIGHUP, SIGINT, SIGQUIT and SIGTERM. That handler is
+  // FULLY SYNCHRONOUS end to end — no `await` anywhere in it or in
+  // anything it calls (killActiveChildren, removeStagingDirSync). An
+  // async handler yields the event loop between its own steps, which
+  // lets the main flow below keep running
   // concurrently — observed for real: staging a ~1,500-file stack, a
   // signal survived 3 times out of 5 with an async
   // `killActiveChildren(); await Deno.remove(...)` handler, because the
