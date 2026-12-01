@@ -453,7 +453,8 @@ export type ServerConfigFile = { stacks: { name: string }[] }
 
 /**
  * Read servers/<n>/config.json's stack list. Missing file → empty list. Malformed JSON, or JSON
- * that is not an object, is a `UserError` naming the file relative to the project root `cwd`.
+ * that is not an object, or a `stacks` that is not a list of stack entries, is a `UserError`
+ * naming the file relative to the project root `cwd`.
  */
 export async function readServerConfig(
   serverDir: string,
@@ -468,7 +469,7 @@ export async function readServerConfig(
     throw err
   }
   const cfg = parseServerConfig(text, configPath, cwd)
-  if (!Array.isArray(cfg.stacks)) cfg.stacks = []
+  cfg.stacks ??= []
   return cfg as ServerConfigFile
 }
 
