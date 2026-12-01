@@ -127,7 +127,7 @@ services:
 
   kiosk:
     container_name: hl-immich-kiosk
-    image: ghcr.io/damongolding/immich-kiosk:${IMMICH_KIOSK_IMAGE_TAG:-latest}
+    image: ghcr.io/damongolding/immich-kiosk:${IMMICH_KIOSK_IMAGE_TAG:-0.48.1}
     environment:
       - KIOSK_IMMICH_URL=http://server:2283
       - KIOSK_IMMICH_EXTERNAL_URL=https://${IMMICH_DOMAIN}
