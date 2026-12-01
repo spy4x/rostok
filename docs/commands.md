@@ -166,7 +166,11 @@ How a pin is chosen, under `pinned`:
 
 Only images whose tag is a variable in the compose file
 (`image: name:${SOME_IMAGE_TAG:-latest}`) are pinned; an image with a
-hardcoded tag, or with none, is left as it is for now. Docker Hub, GHCR
+hardcoded tag, or with none, is left as it is for now. A service built
+from a Dockerfile counts too when its Dockerfile's `FROM` is
+`image:${ARG}` and the compose file passes that argument as
+`${SOME_IMAGE_TAG:-default}` under `build.args`: the pin is the tag of
+that base image. Docker Hub, GHCR
 and Quay are supported, read anonymously.
 
 ### `rostok images outdated [server]`
