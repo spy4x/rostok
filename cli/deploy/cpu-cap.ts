@@ -68,7 +68,14 @@ export function cpuCapCompose(
 ): string | undefined {
   const caps = new Map<string, { cpus?: unknown; limit?: unknown }>()
   for (const text of composeTexts) {
-    const doc = (parse(text) ?? {}) as { services?: Record<string, ServiceDef | null> }
+    let doc: { services?: Record<string, ServiceDef | null> }
+    try {
+      doc = parse(text) ?? {}
+    } catch {
+      // A file the yaml package rejects keeps its caps as written; the
+      // config-hash step already warned about it (#643).
+      return undefined
+    }
     for (const [service, def] of Object.entries(doc.services ?? {})) {
       const cap = caps.get(service) ?? {}
       if (def?.cpus !== undefined) cap.cpus = def.cpus

@@ -50,6 +50,10 @@ Deno.test("a later compose file's cap of the same service wins", () => {
   })
 })
 
+Deno.test("a compose file the yaml package rejects keeps its caps as written, never an error (#643)", () => {
+  assertEquals(caps([`services:\n${service("app", `"4"`)}`, "services:\n  app: [\n"], 1), undefined)
+})
+
 Deno.test("reads the host CPU count only from a positive integer", () => {
   assertEquals(parseHostCpus("1\n"), 1)
   assertEquals(parseHostCpus(" 16 "), 16)

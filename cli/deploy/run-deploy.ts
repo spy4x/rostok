@@ -607,6 +607,7 @@ export async function runDeploy(
         texts,
         stagedEnv,
         (path) => readFileIfExists(join(stackDir, path)),
+        stackConfig.name,
       )
       if (hashCompose) await Deno.writeTextFile(join(stackDir, CONFIG_HASH_FILE), hashCompose)
       const capCompose = hostCpus === undefined
