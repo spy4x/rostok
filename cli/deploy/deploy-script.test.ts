@@ -354,6 +354,29 @@ Deno.test("the second look reports only the stack whose container restarted once
   assertEquals(markers, ["DEPLOY_SUCCESS:bar:bar", "DEPLOY_SUCCESS:foo:foo"])
 })
 
+Deno.test("a stack with one failed container and one restarted once is marked failed at the first look, not given a second look that passes (#455)", async () => {
+  const run = await deployFoo({
+    before: [`foo|c1|/hl-foo|running|0|0|${LONG_AGO}`, `foo|c2|/hl-foo-db|running|0|0|${LONG_AGO}`],
+    after: [`foo|c1|/hl-foo|exited|1|0|${AFTER_UP}`, `foo|c2|/hl-foo-db|running|0|1|${AFTER_UP}`],
+    logs: { c1: "boom\n" },
+  })
+  assertEquals(run.sleeps, [String(VERIFY_WAIT_SECONDS)])
+  assertEquals(run.result.success, false)
+  assertEquals(run.result.error, "Container hl-foo exited with code 1. Its last log lines:\n  boom")
+})
+
+Deno.test("a container running after one restart at the first look and exited at the second is marked failed (#455)", async () => {
+  const run = await deployFoo({
+    before: [`foo|c1|/hl-foo|running|0|0|${LONG_AGO}`],
+    after: [`foo|c1|/hl-foo|running|0|1|${AFTER_UP}`],
+    later: [`foo|c1|/hl-foo|exited|1|1|${AFTER_UP}`],
+    logs: { c1: "boom\n" },
+  })
+  assertEquals(run.sleeps, [String(VERIFY_WAIT_SECONDS), String(VERIFY_WAIT_SECONDS)])
+  assertEquals(run.result.success, false)
+  assertEquals(run.result.error, "Container hl-foo exited with code 1. Its last log lines:\n  boom")
+})
+
 Deno.test("a restart count that is not a number is never run as shell code", async () => {
   const tmp = await Deno.makeTempDir({ prefix: "rostok-restarts-inject-" })
   try {
