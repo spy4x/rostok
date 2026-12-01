@@ -150,7 +150,9 @@ export async function writeEnvFile(path: string, entries: EnvEntry[]): Promise<v
 // ─────────────────────────────────────────────────────────────────────
 
 /** One line of a `.env` file, in original order: either a parsed key/value pair, or a comment/blank line kept verbatim. */
-type EnvLine = { kind: "kv"; key: string; value: string } | { kind: "raw"; text: string }
+type EnvLine =
+  | { kind: "kv"; key: string; value: string; prefix?: string }
+  | { kind: "raw"; text: string }
 
 /**
  * Like `parseEnv`, but keeps comments and blank lines as `raw` entries
@@ -177,13 +179,17 @@ function parseEnvLines(text: string): EnvLine[] {
       lines.push({ kind: "raw", text: rawLine })
       continue
     }
-    lines.push({ kind: "kv", key: rawLine.slice(0, eq).trim(), value: rawLine.slice(eq + 1) })
+    // Same key as `parseEnv` reads: a leading `export ` is kept as a prefix, not part of the key.
+    const [, prefix, key] = rawLine.slice(0, eq).trim().match(/^(export\s+)?(.*)$/)!
+    lines.push({ kind: "kv", key, value: rawLine.slice(eq + 1), prefix })
   }
   return lines
 }
 
 function serializeEnvLines(lines: EnvLine[]): string {
-  return lines.map((l) => (l.kind === "kv" ? `${l.key}=${l.value}` : l.text)).join("\n") + "\n"
+  return lines.map((l) => (l.kind === "kv" ? `${l.prefix ?? ""}${l.key}=${l.value}` : l.text)).join(
+    "\n",
+  ) + "\n"
 }
 
 /**
@@ -218,7 +224,7 @@ export function mergeEnvPreservingFormat(
     seen.add(line.key)
     if (removeKeys.has(line.key)) continue
     const value = incomingByKey.get(line.key)
-    out.push(value !== undefined ? { kind: "kv", key: line.key, value } : line)
+    out.push(value !== undefined ? { ...line, value } : line)
   }
   for (const e of incoming) {
     if (seen.has(e.key) || removeKeys.has(e.key)) continue
