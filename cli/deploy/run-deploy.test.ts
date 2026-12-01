@@ -1390,6 +1390,46 @@ Deno.test("runDeploy: a stack whose compose file names the network only in a fil
   }
 })
 
+Deno.test("runDeploy: an include that names a pipe is skipped with a warning, and the deploy finishes (#456)", async () => {
+  const f = await setupRunDeployFixture()
+  const warnings: string[] = []
+  const originalError = console.error
+  try {
+    await writeLocalStack(f.projectDir, "alpha")
+    const fifo = join(f.projectDir, "pipe.yml")
+    const mkfifo = await new Deno.Command("mkfifo", { args: [fifo] }).output()
+    assert(mkfifo.success, `mkfifo failed: ${new TextDecoder().decode(mkfifo.stderr)}`)
+    await Deno.writeTextFile(
+      join(f.projectDir, "stacks", "alpha", "compose.yml"),
+      `name: \${PROJECT}\ninclude:\n  - ${fifo}\nservices:\n  alpha:\n    image: busybox\n`,
+    )
+    await writeRunDeployServer(f.projectDir, ["alpha"])
+    console.error = (...args: unknown[]) => warnings.push(args.map(String).join(" "))
+
+    // Reading the pipe would wait for a writer forever: fail instead, and
+    // open it for writing once so the stuck read ends with the test.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(async () => {
+        ;(await Deno.open(fifo, { write: true })).close()
+        reject(new Error("the deploy hung reading the pipe"))
+      }, 10_000)
+    })
+    try {
+      await Promise.race([runDeploy({ cwd: f.projectDir, server: "test" }, f.io), timeout])
+    } finally {
+      clearTimeout(timer)
+    }
+    assert(
+      warnings.some((w) => w.includes(fifo) && w.includes("not a regular file")),
+      warnings.join("\n"),
+    )
+  } finally {
+    console.error = originalError
+    await teardownRunDeployFixture(f)
+  }
+})
+
 Deno.test("runDeploy: a deploy with no stacks creates the proxy network (#449)", async () => {
   const f = await setupRunDeployFixture()
   try {

@@ -928,7 +928,8 @@ export function namesProxyNetwork(compose: string): boolean {
  * top-level `include:` pulls in, recursively, each resolved from the
  * directory of the file that names it (#449). "" for a file that does not
  * exist. An include that is a remote reference (`git@`, `oci://`,
- * `https://`), or that cannot be read or parsed, adds nothing: this text
+ * `https://`), that is not a regular file (a folder, a device, a pipe:
+ * skipped with a warning), or that cannot be read or parsed, adds nothing: this text
  * only feeds the loose checks above, never the deploy itself.
  */
 async function readComposeText(path: string, seen = new Set<string>()): Promise<string> {
@@ -951,6 +952,12 @@ async function readComposeText(path: string, seen = new Set<string>()): Promise<
   for (const rel of paths) {
     const included = resolve(dirname(path), rel)
     if (seen.has(included)) continue
+    // Reading a device or a pipe such as /dev/zero never ends (#456).
+    const info = await Deno.stat(included).catch(() => undefined)
+    if (info && !info.isFile) {
+      console.error(`Warning: ${path} includes ${included}, which is not a regular file; skipped.`)
+      continue
+    }
     parts.push(await readComposeText(included, seen).catch(() => ""))
   }
   return parts.join("\n")
