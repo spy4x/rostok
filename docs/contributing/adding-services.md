@@ -36,7 +36,7 @@ A minimal stack that joins the proxy network so Traefik can route to it:
 ```yaml
 services:
   myservice:
-    image: myservice/myservice:1.2.3          # pin a version, never :latest
+    image: myservice/myservice:${MYSERVICE_IMAGE_TAG:-1.2.3} # tag from a variable
     container_name: hl-myservice              # `hl-` prefix mandatory
     restart: unless-stopped
     networks: [proxy]
@@ -68,8 +68,23 @@ networks:
 - **Container name prefix `hl-`** — `hl-myservice`, not `myservice`.
   This avoids name conflicts with other projects on the same host.
   Same prefix on Traefik routers/services.
-- **Pin image versions** — never `:latest`. Use `1.2.3` or
-  `1.2-alpine`.
+- **Every image tag is its own variable** —
+  `image: name:${<STACK>_…_IMAGE_TAG:-<default>}`, one variable per
+  image, named with the stack's prefix and ending in `_IMAGE_TAG`, so
+  `rostok stack add` can pin it and `rostok images update` can move it
+  (`stacks/image-tags.test.ts` checks the shape). Make the default a
+  version: `1.2.3` or `1.2-alpine`.
+- **Exception: a floating default.** Many catalog stacks still default
+  to `latest` (`git grep -l ':-latest}' -- 'stacks/*/compose.yml'` lists them). That is
+  allowed: under the default `IMAGE_POLICY=pinned`, `rostok stack add`
+  writes the exact version into the server's `.env`, so only a server
+  set to `IMAGE_POLICY=latest` follows the floating tag. A new stack
+  still gets a version.
+- **A built service pins its base image the same way.** The
+  Dockerfile's `FROM` is `image:${ARG}`, and the compose file passes
+  that argument as `${<STACK>_…_IMAGE_TAG:-<default>}` under
+  `build.args`. `rostok stack add` and `rostok images` read the tag
+  from there (see `stacks/playwright/`).
 - **No hardcoded domains or IPs** — use `${DOMAIN}` placeholders;
   Traefik labels interpolate them.
 - **No hardcoded secrets** — declare them in `+meta.ts` as `secret: true`
