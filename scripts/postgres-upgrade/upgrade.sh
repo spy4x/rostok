@@ -36,10 +36,13 @@ fail() {
 
 left_stopped=
 if [ -e "$stopped" ]; then
-  left_stopped=$(cat "$stopped")
+  # A container recreated since (compose down, then up) is gone; starting it would fail every rerun.
+  for id in $(cat "$stopped"); do
+    if docker inspect -f '{{.Id}}' "$id" >/dev/null 2>&1; then left_stopped="$left_stopped $id"; fi
+  done
   # shellcheck disable=SC2086
-  say "an earlier run was killed after it stopped the app containers $(echo $left_stopped), \
-and they are still stopped. To start them: docker start $(echo $left_stopped)" >&2
+  [ -z "$left_stopped" ] || say "an earlier run was killed after it stopped the app containers \
+$(echo $left_stopped), and they are still stopped. To start them: docker start $(echo $left_stopped)" >&2
 fi
 
 # The new layout keeps each major version in <new>/<major>/docker.
