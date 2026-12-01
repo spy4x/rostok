@@ -142,7 +142,10 @@ export class ComposeReadError extends UserError {
 
 /** Where `stackImages` reads from. Everything is optional; tests inject all four. */
 export interface ComposeSource {
-  /** `--catalog`: read `<catalogDir>/<stack>/compose.yml` and nothing else. */
+  /**
+   * `--catalog`: read `<catalogDir>/<stack>/compose.yml` and the Dockerfiles of its built services,
+   * nothing else.
+   */
   catalogDir?: string
   /** Used when the CLI is installed from a package host and the file is an https URL. */
   fetch?: typeof fetch

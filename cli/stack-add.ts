@@ -233,7 +233,10 @@ export async function stackAdd(
   // IMAGE_POLICY value fails before any prompt.
   const pinned = await resolveImagePolicy(cwd, serverName) === "pinned"
   let images: ComposeImage[] = []
-  /** True when the stack's compose file could not be downloaded, so its tag variables are unknown. */
+  /**
+   * True when the stack's compose file or the Dockerfile of a built service could not be
+   * downloaded, so its tag variables are unknown.
+   */
   let composeUnread = false
   if (pinned) {
     try {
