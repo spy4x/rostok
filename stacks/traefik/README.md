@@ -156,13 +156,15 @@ on a busy server it grows by gigabytes. Add a logrotate rule on the server, for 
   missingok
   notifempty
   postrotate
-    docker kill --signal=USR1 hl-traefik >/dev/null 2>&1 || true
+    docker kill --signal=USR1 hl-traefik >/dev/null
   endscript
 }
 ```
 
 `USR1` makes Traefik close and reopen its log file, so it writes to the new file and loses no
-lines. `maxsize` rotates early once the file passes 100 MB, because logrotate itself runs daily on
+lines. When the signal cannot be sent, the rule fails and logrotate reports the error (on systemd,
+`systemctl status logrotate` shows it): Traefik would otherwise keep writing to the rotated file
+unseen. `maxsize` rotates early once the file passes 100 MB, because logrotate itself runs daily on
 most distributions. Test the rule with `sudo logrotate -d /etc/logrotate.d/traefik`.
 
 ## Resources
