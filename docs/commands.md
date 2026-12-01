@@ -24,9 +24,9 @@ Or install from JSR with [Deno](https://deno.land) ≥ 2.0:
 deno install -g -A --minimum-dependency-age=0 -n rostok jsr:@rostok/cli
 ```
 
-`-g`/`--global` is required on Deno 2 for a named executable install
-(`deno install -A -n rostok ...` alone errors with "the following required
-arguments were not provided: --global"). `--minimum-dependency-age=0` turns
+`-g`/`--global` is required on Deno 2 for a named executable install:
+without it, Deno stops with "the following required arguments were not
+provided: --global". `--minimum-dependency-age=0` turns
 off Deno's 24-hour wait for new versions: without it, a release published in
 the last day is refused with "Could not find version of '@rostok/cli' that
 matches specified version constraint". The installed `rostok` runs from the

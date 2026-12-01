@@ -39,7 +39,7 @@ reader knows the tool is for them.
 
 ```bash
 # one-time per machine
-deno install -g -A -n rostok jsr:@rostok/cli
+deno install -A --global --minimum-dependency-age=0 -n rostok --force jsr:@rostok/cli
 
 # one-time per project
 mkdir ~/rostok && cd ~/rostok
@@ -430,8 +430,8 @@ simpler than a global key across projects.
 
 ## 8. Distribution
 
-1. `deno install -g -A -n rostok jsr:@rostok/cli` — primary. Gives both
-   binary and importable module.
+1. `deno install -A --global --minimum-dependency-age=0 -n rostok --force
+   jsr:@rostok/cli` — primary. Gives both binary and importable module.
 2. `deno task rostok` from a cloned `spy4x/rostok` — developer path.
 3. `npx rostok` / `bunx rostok` via npm tarball — v2.
 
