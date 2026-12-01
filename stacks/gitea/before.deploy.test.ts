@@ -32,9 +32,15 @@ async function runCheck(
 
 /**
  * A PATH whose first folder (inside `root`) holds a fake `id` that prints `uid` and a fake
- * `sudo` that exits `sudoCode` when called with `-n`, so no test reaches the real sudo.
+ * `sudo` that exits `sudoCode` when called with `-n`, so no test reaches the real sudo. With
+ * `lsFails`, a fake `ls` fails as on a folder the user may not read, which root cannot make.
  */
-async function fakePath(root: string, uid: string, sudoCode: number): Promise<string> {
+async function fakePath(
+  root: string,
+  uid: string,
+  sudoCode: number,
+  lsFails = false,
+): Promise<string> {
   const bin = `${root}/fake-bin`
   await Deno.mkdir(bin)
   const guard = `[ -z "$FAKE_BIN_DEPTH" ] || exit 99; export FAKE_BIN_DEPTH=1`
@@ -42,6 +48,7 @@ async function fakePath(root: string, uid: string, sudoCode: number): Promise<st
     Deno.writeTextFile(`${bin}/${name}`, `#!/bin/sh\n${guard}\n${body}\n`, { mode: 0o755 })
   await write("id", `echo ${uid}`)
   await write("sudo", `echo "sudo: fake" >&2; [ "$1" = -n ] || exit 98; exit ${sudoCode}`)
+  if (lsFails) await write("ls", `echo "ls: Permission denied" >&2; exit 2`)
   return `${bin}:${Deno.env.get("PATH")}`
 }
 
@@ -217,6 +224,28 @@ Deno.test("postgres guard: a user that is not root asks sudo and uses its answer
     await Deno.writeTextFile(`${root}/file`, "")
     const env = { PATH: await fakePath(root, "1000", REFUSE) }
     assertEquals(await runCheck(`${root}/file/volumes`, "gitea", env), REFUSE)
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test("postgres guard: a postgres folder it cannot list asks sudo, not a refusal (#657)", async () => {
+  const root = await volumes("gitea/db", "gitea/postgres/18/docker")
+  try {
+    const asUser = { PATH: await fakePath(root, "1000", 7, true) }
+    assertEquals(await runCheck(root, "gitea", asUser), 7)
+  } finally {
+    await Deno.remove(root, { recursive: true })
+  }
+})
+
+Deno.test("postgres guard: root that cannot list the postgres folder gets an error, not a pass (#657)", async () => {
+  // After a kill -9 the marker is inside `postgres`: reading it as missing would let deploy on.
+  const root = await volumes("gitea/postgres")
+  try {
+    await Deno.writeTextFile(`${root}/gitea/postgres/.upgrade-incomplete`, "x\n")
+    const asRoot = { PATH: await fakePath(root, "0", 0, true) }
+    assertEquals(await runCheck(root, "gitea", asRoot), CANNOT_ENTER)
   } finally {
     await Deno.remove(root, { recursive: true })
   }

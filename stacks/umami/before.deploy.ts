@@ -35,13 +35,17 @@ function shQuote(value: string): string {
  * The check run with the deploy user's own rights, as `sh -c <it> sh <stack folder>`. It reads
  * only folder names, so a user who cannot open the Postgres-owned data folder gets the right
  * answer. It exits CANNOT_ENTER when the deepest existing folder on the path cannot be entered
- * (the stack folder would otherwise read as missing), INCOMPLETE on upgrade.sh's marker,
- * REFUSE when `db` exists and `postgres` holds no `<major>/docker` folder, and 0 otherwise.
+ * (the stack folder would otherwise read as missing) or `postgres` cannot be listed (its
+ * marker and data would read as missing), INCOMPLETE on upgrade.sh's marker, REFUSE when `db`
+ * exists and `postgres` holds no `<major>/docker` folder, and 0 otherwise.
  */
 const CHECK = [
   `p=$1`,
   `while [ ! -e "$p" ]; do p=$(dirname -- "$p"); done`,
   `[ -d "$p" ] && [ -x "$p" ] || { echo "cannot enter $p" >&2; exit ${CANNOT_ENTER}; }`,
+  `q=$1/postgres`,
+  `[ ! -e "$q" ] || { [ -x "$q" ] && ls -A -- "$q" >/dev/null 2>&1; } ||`,
+  `  { echo "cannot read $q" >&2; exit ${CANNOT_ENTER}; }`,
   `[ ! -e "$1/postgres/.upgrade-incomplete" ] || exit ${INCOMPLETE}`,
   `[ -d "$1/db" ] || exit 0`,
   `for d in "$1"/postgres/*/docker; do [ -d "$d" ] && exit 0; done`,
@@ -50,7 +54,7 @@ const CHECK = [
 
 /**
  * A POSIX shell script that runs CHECK on `<volumes>/<stack>` and exits with its code. A deploy
- * user that is not root and cannot enter the folder repeats it through `sudo -n`, as
+ * user that is not root and cannot enter or list a folder repeats it through `sudo -n`, as
  * cli/deploy/volumes.ts does; when sudo fails too, the exit code is sudo's, never 0.
  */
 export function buildCheckScript(volumesPath: string, stack: string): string {
