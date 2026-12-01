@@ -24,12 +24,23 @@ tmp=$db-upgrade-$$
 # Present from before the old folder is renamed until the new one's row counts match it.
 # stacks/<stack>/before.deploy.ts reads the same path.
 marker=$new/.upgrade-incomplete
+# The app containers this run stopped, one id per line, until it starts them again or the
+# upgrade is done. A run killed in between (kill -9, a reboot) leaves it for the next run.
+stopped=$volumes/$stack/.upgrade-stopped-apps
 
 say() { printf '%s\n' "upgrade $stack: $*"; }
 fail() {
   say "$*" >&2
   exit 1
 }
+
+left_stopped=
+if [ -e "$stopped" ]; then
+  left_stopped=$(cat "$stopped")
+  # shellcheck disable=SC2086
+  say "an earlier run was killed after it stopped the app containers $(echo $left_stopped), \
+and they are still stopped. To start them: docker start $(echo $left_stopped)" >&2
+fi
 
 # The new layout keeps each major version in <new>/<major>/docker.
 has_new_data() {
@@ -102,6 +113,9 @@ SQL
 project=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$db")
 apps=$(docker ps -q --filter "label=com.docker.compose.project=$project" |
   grep -v "^$(docker inspect -f '{{.Id}}' "$db" | cut -c1-12)" || true)
+# Those an earlier killed run left stopped are this run's to start again on a failure.
+# shellcheck disable=SC2086
+apps=$(printf '%s\n' $apps $left_stopped | sort -u)
 
 done_ok=false
 rollback() {
@@ -122,7 +136,7 @@ rollback() {
   fi
   docker start "$db" >/dev/null || true
   # shellcheck disable=SC2086
-  [ -z "$apps" ] || docker start $apps >/dev/null || true
+  if [ -z "$apps" ] || docker start $apps >/dev/null; then rm -f -- "$stopped"; fi
   say "the old data is back in $old and the old containers are started. Nothing was deleted."
 }
 trap rollback EXIT
@@ -131,6 +145,8 @@ trap rollback EXIT
 trap 'exit 1' HUP INT TERM
 
 say "stopping the app containers of project $project"
+# Written first: a kill -9 during the stop or the dump must not leave them stopped unseen.
+[ -z "$apps" ] || printf '%s\n' "$apps" >"$stopped"
 # shellcheck disable=SC2086
 [ -z "$apps" ] || docker stop $apps >/dev/null
 
@@ -169,6 +185,14 @@ docker exec -i "$tmp" psql -X -U "$user" -d postgres <"$dump" >"$log" 2>&1
 errors=$(grep 'ERROR:' "$log" |
   grep -v -e "role \"$user\" already exists" -e "database \"$dbname\" already exists" || true)
 [ -z "$errors" ] || fail "the restore reported errors (see $log): $errors"
+# The dump set the app role's old password hash. An md5 one fails the image's scram-sha-256
+# login, so it is hashed again, read from the container's env and never put on a command line.
+docker exec -i "$tmp" psql -X -q -v ON_ERROR_STOP=1 -U "$user" -d postgres >/dev/null <<'SQL'
+\getenv user POSTGRES_USER
+\getenv password POSTGRES_PASSWORD
+SET password_encryption = 'scram-sha-256';
+ALTER ROLE :"user" PASSWORD :'password';
+SQL
 
 after=$(count_rows "$tmp")
 [ "$before" = "$after" ] || fail "row counts differ after the restore. Old: $before New: $after"
@@ -176,8 +200,12 @@ say "row counts match in $(printf '%s\n' "$before" | grep -c .) tables"
 
 docker stop "$tmp" >/dev/null
 docker rm "$tmp" >/dev/null
-# done_ok first: a signal after the marker is gone must not roll back, or `db` would come back
-# next to the full new folder with no marker, and the guard would let Postgres 18 start on it.
+# The app stays stopped until rostok deploy, as the last message says.
+rm -f -- "$stopped"
+# A signal from here on is ignored, so a finished upgrade ends with exit 0 and its message.
+# Before the marker goes: a rollback after it would bring `db` back next to the full new folder
+# with no marker, and the guard would let Postgres 18 start on it.
+trap '' HUP INT TERM
 done_ok=true
 rm -f -- "$marker"
 say "done. Postgres 18 data is in $new; the app stays stopped until you run rostok deploy."

@@ -24,7 +24,8 @@ Thanks for considering a contribution to `rostok`. This repo is the
    the CLI design, the design doc is the source of truth. Update it
    first.
 3. **Run `deno task check`** — lint, fmt, type-check, tests. All must
-   pass.
+   pass. The tests run shell scripts under `zsh`, `bash` and `dash` as
+   well as `sh`, and fail when one is missing: install them first.
 
 ## Branch & commit
 

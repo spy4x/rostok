@@ -1,45 +1,38 @@
-// Tests upgrade.sh (#363, #512): its refusals, and with a fake `docker` its marker, signal trap
-// and rollback, each checked against the deploy guard that reads the same folders.
+// Tests upgrade.sh (#363, #512, #657): its refusals, and with a fake `docker` its marker, signal
+// trap and rollback, each checked against the deploy guard that reads the same folders. Every
+// test runs under bash and under dash: `sh` is bash on Fedora and dash on Debian and Ubuntu, and
+// they handle signals and traps differently.
 
 import { assertEquals, assertStringIncludes } from "@std/assert"
 import { buildCheckScript, INCOMPLETE, REFUSE } from "../../stacks/gitea/before.deploy.ts"
 
 const SCRIPT = new URL("./upgrade.sh", import.meta.url).pathname
 
-Deno.test("upgrade.sh: a rerun after an interrupted restore refuses, not 'already upgraded'", async () => {
-  const root = await Deno.makeTempDir()
-  try {
-    await Deno.mkdir(`${root}/gitea/postgres/18/docker`, { recursive: true })
-    await Deno.writeTextFile(
-      `${root}/gitea/postgres/.upgrade-incomplete`,
-      `${root}/gitea/db-pg16-20261030-120000\n`,
-    )
-    // An empty PATH: a run that got past the marker check would fail on docker, not pass.
-    const out = await new Deno.Command("/bin/sh", {
-      args: [SCRIPT, root, "gitea"],
-      env: { PATH: "" },
-      clearEnv: true,
-      stdout: "piped",
-      stderr: "piped",
-    }).output()
-    const all = new TextDecoder().decode(out.stdout) + new TextDecoder().decode(out.stderr)
-    assertEquals(out.code, 1, all)
-    assertStringIncludes(all, "an earlier run did not finish")
-    assertStringIncludes(all, `${root}/gitea/db-pg16-20261030-120000`)
-    assertEquals(all.includes("already upgraded"), false, all)
-  } finally {
-    await Deno.remove(root, { recursive: true })
+/** The shells to run upgrade.sh under, by absolute path. A missing one fails the file. */
+const SHELLS = ["bash", "dash"].map((name) => {
+  for (const dir of ["/usr/bin", "/bin"]) {
+    try {
+      Deno.statSync(`${dir}/${name}`)
+      return `${dir}/${name}`
+    } catch {
+      // Not in this folder; try the next.
+    }
   }
+  throw new Error(`${name} is not installed: upgrade.test.ts runs the script under it`)
 })
+
+/** The password the fake container has; it must never reach a command line. */
+const PASSWORD = "s3cr3t-pass"
 
 /** Guard against a fake that finds itself on PATH and recurses. */
 const GUARD = `[ -z "$FAKE_BIN_DEPTH" ] || exit 99; export FAKE_BIN_DEPTH=1`
 
 /**
  * A fake `docker` for an old `hl-gitea-db` on `$FAKE_OLD` that runs Postgres 16. It logs each
- * call to `$FAKE_LOG`; `run` makes the new cluster's folder in `$FAKE_NEW`. `FAKE_RESTORE=error`
- * makes the restore report an error, `FAKE_DUMP=short` cuts the dump short; `FAKE_SIGNAL=run`
- * sends TERM to the script from `run`.
+ * call to `$FAKE_LOG`, and the SQL of the quiet `psql -q` call too; `run` makes the new
+ * cluster's folder in `$FAKE_NEW`. `FAKE_RESTORE=error` makes the restore report an error,
+ * `FAKE_DUMP=short` cuts the dump short, `FAKE_PS=none` lists no running app; `FAKE_SIGNAL=run`
+ * sends TERM to the script from `run`, `FAKE_KILL=dump` sends KILL from the dump.
  */
 const FAKE_DOCKER = `printf '%s\\n' "$*" >>"$FAKE_LOG"
 case "$1" in
@@ -47,16 +40,17 @@ inspect)
   case "$3" in
   *.Mounts*) echo "$FAKE_OLD" ;;
   *.State.Running*) echo true ;;
-  *.Config.Env*) printf 'POSTGRES_USER=app\\nPOSTGRES_PASSWORD=pw\\nPOSTGRES_DB=app\\n' ;;
+  *.Config.Env*) printf 'POSTGRES_USER=app\\nPOSTGRES_PASSWORD=${PASSWORD}\\nPOSTGRES_DB=app\\n' ;;
   *compose.project*) echo gitea ;;
   *.Id*) echo 0123456789abcdef ;;
   esac ;;
-ps) echo fedcba987654 ;;
+ps) [ "$FAKE_PS" = none ] || echo fedcba987654 ;;
 exec)
   case "$*" in
   *server_version_num*) echo 160009 ;;
-  *pg_dumpall*) echo "-- dump"; [ "$FAKE_DUMP" = short ] ||
-    echo "-- PostgreSQL database cluster dump complete" ;;
+  *pg_dumpall*) [ "$FAKE_KILL" != dump ] || kill -KILL "$PPID"; echo "-- dump"
+    [ "$FAKE_DUMP" = short ] || echo "-- PostgreSQL database cluster dump complete" ;;
+  *" -q "*) cat >>"$FAKE_LOG" ;;
   *ON_ERROR_STOP*) cat >/dev/null; echo "public.t 3" ;;
   *"-d postgres"*) cat >/dev/null; [ "$FAKE_RESTORE" != error ] || echo "ERROR: boom" ;;
   esac ;;
@@ -83,16 +77,23 @@ const FAKE_RM = `/bin/rm "$@"; code=$?
 case "$*" in *.upgrade-incomplete) [ "$FAKE_SIGNAL" != rm ] || kill -TERM "$PPID" ;; esac
 exit "$code"`
 
+/** The file upgrade.sh lists the app containers in while it keeps them stopped. */
+const STOPPED = ".upgrade-stopped-apps"
+
 interface Run {
   code: number
   signal: Deno.Signal | null
   all: string
-  /** The docker calls, one per line. */
+  /** The docker calls, one per line, and the SQL of the quiet psql call. */
   log: string
 }
 
-/** Runs upgrade.sh on `<root>/gitea` with the fakes on PATH and `env` added. */
-async function upgrade(root: string, env: Record<string, string> = {}): Promise<Run> {
+/** Runs upgrade.sh under `shell` on `<root>/gitea` with the fakes on PATH and `env` added. */
+async function upgrade(
+  shell: string,
+  root: string,
+  env: Record<string, string> = {},
+): Promise<Run> {
   const bin = `${root}/fake-bin`
   await Deno.mkdir(bin, { recursive: true })
   for (const [name, body] of [["docker", FAKE_DOCKER], ["mv", FAKE_MV], ["rm", FAKE_RM]]) {
@@ -100,7 +101,7 @@ async function upgrade(root: string, env: Record<string, string> = {}): Promise<
   }
   const log = `${root}/docker.log`
   await Deno.writeTextFile(log, "")
-  const out = await new Deno.Command("/bin/sh", {
+  const out = await new Deno.Command(shell, {
     args: [SCRIPT, root, "gitea"],
     env: {
       PATH: `${bin}:/usr/bin:/bin`,
@@ -152,93 +153,155 @@ async function assertRolledBack(root: string, run: Run): Promise<void> {
   )
   assertStringIncludes(run.log, "start hl-gitea-db")
   assertStringIncludes(run.log, "start fedcba987654")
+  // The apps run again, so nothing is left to say they are stopped.
+  assertEquals((await names(`${root}/gitea`)).includes(STOPPED), false, run.all)
   // The old layout is back, so the guard asks for the upgrade again.
   assertEquals(await guard(root), REFUSE)
 }
 
-Deno.test("upgrade.sh: a finished upgrade leaves no marker and the guard passes", async () => {
-  await withOldData(async (root) => {
-    const run = await upgrade(root)
-    assertEquals(run.code, 0, run.all)
-    assertEquals(await names(`${root}/gitea/postgres`), ["18"])
-    const kept = (await names(`${root}/gitea`)).filter((n) => n.startsWith("db-pg16-"))
-    assertEquals(kept.length, 1, run.all)
-    assertEquals(await Deno.readTextFile(`${root}/gitea/${kept[0]}/PG_VERSION`), "16\n")
-    assertEquals(await guard(root), 0)
-    const again = await upgrade(root)
-    assertEquals(again.code, 0, again.all)
-    assertStringIncludes(again.all, "already upgraded")
-  })
-})
+for (const shell of SHELLS) {
+  const sh = shell.split("/").pop()
 
-Deno.test("upgrade.sh: a failed restore puts the old data and containers back", async () => {
-  await withOldData(async (root) => {
-    const run = await upgrade(root, { FAKE_RESTORE: "error" })
-    assertEquals(run.code, 1, run.all)
-    assertStringIncludes(run.all, "the restore reported errors")
-    await assertRolledBack(root, run)
-    // The partial new cluster is moved aside, never deleted.
-    const failed = (await names(`${root}/gitea`)).filter((n) => n.startsWith("postgres-failed-"))
-    assertEquals(failed.length, 1, run.all)
+  Deno.test(`upgrade.sh (${sh}): a rerun after an interrupted restore refuses, not 'already upgraded'`, async () => {
+    const root = await Deno.makeTempDir()
+    try {
+      await Deno.mkdir(`${root}/gitea/postgres/18/docker`, { recursive: true })
+      await Deno.writeTextFile(
+        `${root}/gitea/postgres/.upgrade-incomplete`,
+        `${root}/gitea/db-pg16-20261030-120000\n`,
+      )
+      // An empty PATH: a run that got past the marker check would fail on docker, not pass.
+      const out = await new Deno.Command(shell, {
+        args: [SCRIPT, root, "gitea"],
+        env: { PATH: "" },
+        clearEnv: true,
+        stdout: "piped",
+        stderr: "piped",
+      }).output()
+      const all = new TextDecoder().decode(out.stdout) + new TextDecoder().decode(out.stderr)
+      assertEquals(out.code, 1, all)
+      assertStringIncludes(all, "an earlier run did not finish")
+      assertStringIncludes(all, `${root}/gitea/db-pg16-20261030-120000`)
+      assertEquals(all.includes("already upgraded"), false, all)
+    } finally {
+      await Deno.remove(root, { recursive: true })
+    }
   })
-})
 
-Deno.test("upgrade.sh: a TERM signal mid-upgrade rolls back", async () => {
-  await withOldData(async (root) => {
-    const run = await upgrade(root, { FAKE_SIGNAL: "run" })
-    assertEquals(run.code, 1, run.all)
-    assertStringIncludes(run.all, "Putting the old version back")
-    await assertRolledBack(root, run)
+  Deno.test(`upgrade.sh (${sh}): a finished upgrade leaves no marker and the guard passes`, async () => {
+    await withOldData(async (root) => {
+      const run = await upgrade(shell, root)
+      assertEquals(run.code, 0, run.all)
+      assertEquals(await names(`${root}/gitea/postgres`), ["18"])
+      const kept = (await names(`${root}/gitea`)).filter((n) => n.startsWith("db-pg16-"))
+      assertEquals(kept.length, 1, run.all)
+      assertEquals(await Deno.readTextFile(`${root}/gitea/${kept[0]}/PG_VERSION`), "16\n")
+      assertEquals((await names(`${root}/gitea`)).includes(STOPPED), false, run.all)
+      assertEquals(await guard(root), 0)
+      const again = await upgrade(shell, root)
+      assertEquals(again.code, 0, again.all)
+      assertStringIncludes(again.all, "already upgraded")
+    })
   })
-})
 
-Deno.test("upgrade.sh: a TERM after the marker is removed keeps the upgrade, never db beside it", async () => {
-  await withOldData(async (root) => {
-    const run = await upgrade(root, { FAKE_SIGNAL: "rm" })
-    const left = await names(`${root}/gitea`)
-    assertEquals(left.includes("db"), false, `${left} ${run.all}`)
-    assertEquals(await names(`${root}/gitea/postgres`), ["18"])
-    assertEquals(await guard(root), 0)
+  Deno.test(`upgrade.sh (${sh}): the restored app role gets its password hashed again, off the command line`, async () => {
+    await withOldData(async (root) => {
+      const run = await upgrade(shell, root)
+      assertEquals(run.code, 0, run.all)
+      assertStringIncludes(run.log, `\\getenv password POSTGRES_PASSWORD`)
+      assertStringIncludes(run.log, `ALTER ROLE :"user" PASSWORD :'password';`)
+      assertEquals(run.log.includes(PASSWORD), false, run.log)
+    })
   })
-})
 
-Deno.test("upgrade.sh: a rollback before the marker leaves the new folder as it was", async () => {
-  await withOldData(async (root) => {
-    // An empty `postgres` folder is allowed before a run; one made by the user stays.
-    await Deno.mkdir(`${root}/gitea/postgres`)
-    const run = await upgrade(root, { FAKE_DUMP: "short" })
-    assertEquals(run.code, 1, run.all)
-    assertStringIncludes(run.all, "is incomplete")
-    assertEquals(
-      (await names(`${root}/gitea`)).filter((n) => n.startsWith("db") || n.startsWith("postgres")),
-      ["db", "postgres"],
-      run.all,
-    )
-    assertEquals(await names(`${root}/gitea/postgres`), [])
-    assertStringIncludes(run.log, "start hl-gitea-db")
+  Deno.test(`upgrade.sh (${sh}): a failed restore puts the old data and containers back`, async () => {
+    await withOldData(async (root) => {
+      const run = await upgrade(shell, root, { FAKE_RESTORE: "error" })
+      assertEquals(run.code, 1, run.all)
+      assertStringIncludes(run.all, "the restore reported errors")
+      await assertRolledBack(root, run)
+      // The partial new cluster is moved aside, never deleted.
+      const failed = (await names(`${root}/gitea`)).filter((n) => n.startsWith("postgres-failed-"))
+      assertEquals(failed.length, 1, run.all)
+    })
   })
-})
 
-Deno.test("upgrade.sh: a kill -9 right after the rename leaves the marker the guard refuses on", async () => {
-  await withOldData(async (root) => {
-    const run = await upgrade(root, { FAKE_KILL: "after" })
-    assertEquals(run.signal, "SIGKILL", run.all)
-    assertEquals(await names(`${root}/gitea/postgres`), [".upgrade-incomplete"])
-    assertEquals(await guard(root), INCOMPLETE)
-    const again = await upgrade(root)
-    assertEquals(again.code, 1, again.all)
-    assertStringIncludes(again.all, "an earlier run did not finish")
+  Deno.test(`upgrade.sh (${sh}): a TERM signal mid-upgrade rolls back`, async () => {
+    await withOldData(async (root) => {
+      const run = await upgrade(shell, root, { FAKE_SIGNAL: "run" })
+      assertEquals(run.code, 1, run.all)
+      assertStringIncludes(run.all, "Putting the old version back")
+      await assertRolledBack(root, run)
+    })
   })
-})
 
-Deno.test("upgrade.sh: a kill -9 just before the rename leaves the marker the guard refuses on", async () => {
-  await withOldData(async (root) => {
-    const run = await upgrade(root, { FAKE_KILL: "before" })
-    assertEquals(run.signal, "SIGKILL", run.all)
-    assertEquals(await Deno.readTextFile(`${root}/gitea/db/PG_VERSION`), "16\n")
-    assertEquals(await guard(root), INCOMPLETE)
-    const again = await upgrade(root)
-    assertEquals(again.code, 1, again.all)
-    assertStringIncludes(again.all, "stopped before it moved the old data")
+  Deno.test(`upgrade.sh (${sh}): a TERM after the marker is removed finishes the upgrade with exit 0`, async () => {
+    await withOldData(async (root) => {
+      const run = await upgrade(shell, root, { FAKE_SIGNAL: "rm" })
+      assertEquals(run.code, 0, run.all)
+      assertStringIncludes(run.all, "done. Postgres 18 data is in")
+      const left = await names(`${root}/gitea`)
+      assertEquals(left.includes("db"), false, `${left} ${run.all}`)
+      assertEquals(await names(`${root}/gitea/postgres`), ["18"])
+      assertEquals(await guard(root), 0)
+    })
   })
-})
+
+  Deno.test(`upgrade.sh (${sh}): a rollback before the marker leaves the new folder as it was`, async () => {
+    await withOldData(async (root) => {
+      // An empty `postgres` folder is allowed before a run; one made by the user stays.
+      await Deno.mkdir(`${root}/gitea/postgres`)
+      const run = await upgrade(shell, root, { FAKE_DUMP: "short" })
+      assertEquals(run.code, 1, run.all)
+      assertStringIncludes(run.all, "is incomplete")
+      assertEquals(
+        (await names(`${root}/gitea`)).filter((n) =>
+          n.startsWith("db") || n.startsWith("postgres")
+        ),
+        ["db", "postgres"],
+        run.all,
+      )
+      assertEquals(await names(`${root}/gitea/postgres`), [])
+      assertStringIncludes(run.log, "start hl-gitea-db")
+    })
+  })
+
+  Deno.test(`upgrade.sh (${sh}): a kill -9 during the dump names the stopped apps, and the next run starts them`, async () => {
+    await withOldData(async (root) => {
+      const run = await upgrade(shell, root, { FAKE_KILL: "dump" })
+      assertEquals(run.signal, "SIGKILL", run.all)
+      assertEquals(await Deno.readTextFile(`${root}/gitea/${STOPPED}`), "fedcba987654\n")
+      // The apps are stopped now, so `docker ps` lists none; a failed rerun still starts them.
+      const again = await upgrade(shell, root, { FAKE_PS: "none", FAKE_DUMP: "short" })
+      assertEquals(again.code, 1, again.all)
+      assertStringIncludes(again.all, "still stopped. To start them: docker start fedcba987654")
+      assertStringIncludes(again.log, "start fedcba987654")
+      assertEquals((await names(`${root}/gitea`)).includes(STOPPED), false, again.all)
+    })
+  })
+
+  Deno.test(`upgrade.sh (${sh}): a kill -9 right after the rename leaves the marker the guard refuses on`, async () => {
+    await withOldData(async (root) => {
+      const run = await upgrade(shell, root, { FAKE_KILL: "after" })
+      assertEquals(run.signal, "SIGKILL", run.all)
+      assertEquals(await names(`${root}/gitea/postgres`), [".upgrade-incomplete"])
+      assertEquals(await guard(root), INCOMPLETE)
+      const again = await upgrade(shell, root)
+      assertEquals(again.code, 1, again.all)
+      assertStringIncludes(again.all, "an earlier run did not finish")
+      assertStringIncludes(again.all, "docker start fedcba987654")
+    })
+  })
+
+  Deno.test(`upgrade.sh (${sh}): a kill -9 just before the rename leaves the marker the guard refuses on`, async () => {
+    await withOldData(async (root) => {
+      const run = await upgrade(shell, root, { FAKE_KILL: "before" })
+      assertEquals(run.signal, "SIGKILL", run.all)
+      assertEquals(await Deno.readTextFile(`${root}/gitea/db/PG_VERSION`), "16\n")
+      assertEquals(await guard(root), INCOMPLETE)
+      const again = await upgrade(shell, root)
+      assertEquals(again.code, 1, again.all)
+      assertStringIncludes(again.all, "stopped before it moved the old data")
+    })
+  })
+}
