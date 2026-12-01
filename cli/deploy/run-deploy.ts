@@ -451,8 +451,9 @@ export async function runDeploy(
     // merged with the server .env — a referenced key can legitimately
     // live in either file) — written into the staging .env once, if not
     // already there.
+    const stackEnvs: Record<string, string> = {}
     for (const stackConfig of stacks) {
-      await applyStackEnvs(stackConfig, resolvedEnv, stagingDir)
+      Object.assign(stackEnvs, await applyStackEnvs(stackConfig, resolvedEnv, stagingDir))
     }
 
     // Before-hooks — from source, cwd = staging (see hooks.ts).
@@ -468,6 +469,8 @@ export async function runDeploy(
         pathApps: PATH_APPS,
         deployAs,
         installedStackNames: allStackNames,
+        stackEnvs,
+        volumesPath: VOLUMES_PATH,
       }
       await runHook(
         "before",
@@ -798,6 +801,8 @@ export async function runDeploy(
         pathApps: PATH_APPS,
         deployAs,
         installedStackNames: allStackNames,
+        stackEnvs,
+        volumesPath: VOLUMES_PATH,
       }
       try {
         await runHook(
@@ -847,12 +852,16 @@ export function envDefinesKey(text: string, key: string): boolean {
   })
 }
 
-/** Fill `${VAR}` placeholders in a stack's config.json `envs` and append to the staging .env. */
+/**
+ * Fill `${VAR}` placeholders in a stack's config.json `envs` and append to the staging .env.
+ * Returns the keys it appended, filled in; a key the .env already sets is left out.
+ */
 async function applyStackEnvs(
   stackConfig: StackConfig,
   serverEnv: Record<string, string>,
   stagingDir: string,
-): Promise<void> {
+): Promise<Record<string, string>> {
+  const appended: Record<string, string> = {}
   const envs = stackConfig.envs ?? {}
   for (const [key, value] of Object.entries(envs)) {
     if (typeof value !== "string") {
@@ -874,8 +883,10 @@ async function applyStackEnvs(
     const current = await Deno.readTextFile(stagingEnvPath)
     if (!envDefinesKey(current, key)) {
       await Deno.writeTextFile(stagingEnvPath, `${current}\n${key}=${filled}\n`)
+      appended[key] = filled
     }
   }
+  return appended
 }
 
 /**

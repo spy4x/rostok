@@ -197,7 +197,8 @@ values, but not `import.meta.resolve`: there it throws
 `new URL("./x.ts", import.meta.url)` instead. Only the hook file is
 rewritten; a module it imports sees its own `import.meta` as usual.
 
-**Environment.** A hook receives a filtered view of `.env`/`.env.root`:
+**Environment.** A hook receives a filtered view of `.env`/`.env.root`
+and the `envs` of `config.json` (below the server `.env`, as compose reads them):
 only server-level keys (`DOMAIN`, `PROJECT`, ...) and keys carrying the
 stack's own prefix (`stackKeyPrefix()` — `TRAEFIK_*` for the traefik
 stack) reach it; everything else is dropped. A value's own quotes are
@@ -209,7 +210,8 @@ too: `KEY='p$ss'` arrives as `p$ss`, and so does `KEY=p$$ss`, since `$$`
 is compose's escape for one `$` outside single quotes.
 
 Plus the contract keys `SSH_ADDRESS`, `SSH_HOST`, `SSH_PORT`, `SSH_USER`,
-`SSH_LOCAL`, `PATH_APPS` and `DEPLOY_AS`. `SSH_LOCAL=true` is set only when
+`SSH_LOCAL`, `PATH_APPS`, `VOLUMES_PATH` (with any `${VAR}` in it expanded,
+as deploy uses it) and `DEPLOY_AS`. `SSH_LOCAL=true` is set only when
 the server is this machine, and a hook that runs `docker` refuses to run
 without `SSH_HOST` or `SSH_LOCAL`. `SSH_HOST`/`SSH_PORT` are parsed once
 from `SSH_ADDRESS` by deploy itself (`cli/deploy/hooks.ts`), so a hook

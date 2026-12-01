@@ -781,6 +781,36 @@ Deno.test("runDeploy: hooks get the FULL config.stacks list even during a single
   }
 })
 
+Deno.test("runDeploy: a hook gets the stack's config.json envs and the expanded VOLUMES_PATH (#657)", async () => {
+  const f = await setupRunDeployFixture()
+  const out = await Deno.makeTempFile({ prefix: "rostok-rundeploy-hook-env-" })
+  try {
+    await writeLocalStack(f.projectDir, "alpha")
+    await writeRunDeployServer(f.projectDir, ["alpha"])
+    const serverDir = join(f.projectDir, "servers", "test")
+    const envText = (await Deno.readTextFile(join(serverDir, ".env")))
+      .replace("VOLUMES_PATH=/srv/volumes", "BASE_PATH=/srv\nVOLUMES_PATH=${BASE_PATH}/volumes")
+    await Deno.writeTextFile(join(serverDir, ".env"), envText)
+    await Deno.writeTextFile(
+      join(serverDir, "config.json"),
+      JSON.stringify({ stacks: [{ name: "alpha", envs: { ALPHA_DB_IMAGE_TAG: "16" } }] }),
+    )
+    await Deno.writeTextFile(
+      join(f.projectDir, "stacks", "alpha", "before.deploy.ts"),
+      `await Deno.writeTextFile(${JSON.stringify(out)}, JSON.stringify(Deno.env.toObject()))\n`,
+    )
+
+    await runDeploy({ cwd: f.projectDir, server: "test" }, f.io)
+
+    const env = JSON.parse(await Deno.readTextFile(out))
+    assertEquals(env.ALPHA_DB_IMAGE_TAG, "16")
+    assertEquals(env.VOLUMES_PATH, "/srv/volumes")
+  } finally {
+    await Deno.remove(out)
+    await teardownRunDeployFixture(f)
+  }
+})
+
 Deno.test("runDeploy: ships a config-hash file that changes with the inline config and the env it reads (#601)", async () => {
   const f = await setupRunDeployFixture()
   try {
