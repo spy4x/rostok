@@ -701,8 +701,10 @@ Deno.test("generateVolumeCreationScript: a failed sudo fails the script and stop
 /**
  * Run `script` the way deploy does for a local server (exec.ts's runRemoteShell: `sh -s`, the
  * script on stdin) with a fake `sudo` first on PATH. The fake never runs anything: it logs a
- * `sudo -n sh -c SCRIPT sh ARGS...` call as `sh -c <script> sh ARGS...` and exits 0, and fails with
- * 95 for any other call. No real sudo can run.
+ * `sudo -n sh -c SCRIPT sh ARGS...` call as `sh -c <chown script> sh ARGS...`, or as
+ * `sh -c <keep script> ...` when SCRIPT runs no `chown -R` or `chown -h` (its error messages
+ * still name chown), and exits 0, and fails with 95 for any other
+ * call. No real sudo can run.
  */
 async function runViaRemoteShell(
   script: string,
@@ -715,8 +717,9 @@ async function runViaRemoteShell(
       join(binDir, "sudo"),
       `#!/bin/sh
 [ "$1 $2 $3" = "-n sh -c" ] || exit 95
+case "$4" in *'chown -'*) kind=chown ;; *) kind=keep ;; esac
 shift 4
-printf 'sh -c <script> %s\\n' "$*" >> ${JSON.stringify(sudoLog)}
+printf 'sh -c <%s script> %s\\n' "$kind" "$*" >> ${JSON.stringify(sudoLog)}
 `,
       { mode: 0o755 },
     )
@@ -734,25 +737,30 @@ printf 'sh -c <script> %s\\n' "$*" >> ${JSON.stringify(sudoLog)}
   }
 }
 
-Deno.test("generateVolumeCreationScript: as non-root, a deploy with 2,000 volume folders runs to the last folder, past the 128 KiB argument limit", async () => {
+Deno.test("generateVolumeCreationScript: as non-root, a deploy with 2,000 volume folders runs to the last folder, past the 128 KiB argument limit, and its keepOwner folder keeps its owner", async () => {
   // Linux refuses one argument over 128 KiB ("Argument list too long"), which is what stopped ssh
   // when the script was an argument. This script is larger than that, and must still run whole.
   const root = await tempRoot("rostok-volumes-2000-")
   try {
     const { uid, gid } = await ownerOf(root)
     const paths = Array.from({ length: 2000 }, (_, i) => `${root}/stack-${i}`)
-    // Every folder but the last exists with the right owner and needs no sudo; the last one is
-    // missing, so the one sudo call shows the script ran to its end.
-    for (const path of paths.slice(0, -1)) await Deno.mkdir(path)
+    // Every folder but two exists with the right owner and needs no sudo. A keepOwner folder in
+    // the middle and the last folder are missing: the sudo call of the first must never chown,
+    // and the one of the last shows the script ran to its end.
+    const kept = paths[1000]
     const last = paths[paths.length - 1]
+    for (const path of paths) if (path !== kept && path !== last) await Deno.mkdir(path)
     const script = generateVolumeCreationScript(
-      opts(root, paths, { puid: uid, pgid: gid, needsSudo: true }),
+      opts(root, paths, { keepOwner: [kept], puid: uid, pgid: gid, needsSudo: true }),
     )
     const bytes = new TextEncoder().encode(script).length
     assert(bytes > 128 * 1024, `the test needs a script over 128 KiB, got ${bytes} bytes`)
     const result = await runViaRemoteShell(script)
     assertEquals(result.success, true, result.error)
-    assertEquals(result.sudoCalls, [`sh -c <script> sh ${last} ${uid}:${gid} ${root}`])
+    assertEquals(result.sudoCalls, [
+      `sh -c <keep script> sh ${kept} ${uid}:${gid} ${root}`,
+      `sh -c <chown script> sh ${last} ${uid}:${gid} ${root}`,
+    ])
   } finally {
     await Deno.remove(root, { recursive: true })
   }

@@ -56,12 +56,13 @@ deno task demo-video:encode <work dir>
   in a 1024x528 viewport and `encode.ts` scales its frames by 1.25 to fill 1280x660, so its text
   stays readable on a small player. The screencast only sends CSS-pixel frames, and CSS `zoom`
   breaks OmniTools' search results, so the scaling happens in the encoder.
-  Both files are left out of `deno check` (see `deno.jsonc`) and run with `--no-lock`, so
-  Playwright never enters `deno.lock`.
+  Both files have their own config and lock file, `browser.deno.json` and `browser.deno.lock`,
+  so Playwright never enters the root `deno.lock`; `deno task recipe:check` (part of
+  `deno task check`) formats, lints and type-checks them through it.
 - **Encoding.** `encode.ts` holds each shot until its caption has been on screen long enough to
   read, adds the title and end cards, writes `captions.vtt`, burns the captions in with the IBM
   Plex Sans files in `fonts/` (OFL), mixes the music to -28 LUFS and encodes WebM and MP4.
-- **Picking stacks.** `tapes/05-pick.tape` moves up through the catalog list by count, and
-  `record.sh` then checks that exactly `traefik` and `omni-tools` are ticked. Adding or removing
-  a stack can change the counts: the run then stops at that check, and the counts in the tape
-  need updating.
+- **Picking stacks.** `pick.ts` finds `traefik` and `omni-tools` in this checkout's catalog by
+  name and writes the cursor moves into `tapes/05-pick.tape`. The demo installs the published
+  CLI, so `record.sh` then checks that exactly those two are ticked: a published catalog that
+  differs from the checkout's stops the run there.

@@ -1,0 +1,24 @@
+{
+  // The demo video's browser half (browser.ts, human-mouse.ts) imports Playwright. It has its
+  // own config and lock file, so Playwright never enters the root deno.lock: resolving it there
+  // re-resolves the age encryption's @noble/hashes to an older version. The root `check` task
+  // checks these files through this config (`recipe:check`), and record.sh runs browser.ts with it.
+  // It is not named deno.json, so Deno never picks it up for the other files in this folder.
+  "lock": "./browser.deno.lock",
+  "imports": {
+    "@std/path": "jsr:@std/path@^1.1.4"
+  },
+  "lint": {
+    "rules": {
+      "tags": ["recommended"],
+      "exclude": ["require-await"]
+    }
+  },
+  "fmt": {
+    "lineWidth": 100,
+    "indentWidth": 2,
+    "singleQuote": false,
+    "proseWrap": "preserve",
+    "semiColons": false
+  }
+}
