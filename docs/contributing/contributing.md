@@ -83,7 +83,7 @@ every stack's `+meta.ts` agrees with its `compose.yml` and hooks.
 creates the cheapest x86 Hetzner Cloud server with at least 2 cores
 (on 1 core, stacks with a 2-CPU cap fail to deploy, #584) and a
 throwaway SSH key, installs rostok, runs the wizard, adds traefik, gatus, librespeed
-and piped, deploys, and then checks that every container is healthy,
+and piped (without its Authelia sign-in), deploys, and then checks that every container is healthy,
 that each service answers over HTTPS, that the `.env` files are mode
 600 and that a second deploy changes nothing. Then it deletes the
 server and the key, also when it fails, you press Ctrl-C or you

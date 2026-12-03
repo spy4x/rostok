@@ -37,6 +37,13 @@ const SERVER = "e2e"
 const DOMAIN = "example.com"
 const STACKS = ["traefik", "gatus", "librespeed", "piped"]
 
+/** Extra `--var` answers per stack. Piped sits behind Authelia by default, which this test does not
+ * deploy, so its hosts are opened the way its README describes. */
+const STACK_VARS: Record<string, string[]> = {
+  piped: ["PIPED_MIDDLEWARES", "PIPED_API_MIDDLEWARES", "PIPED_PROXY_MIDDLEWARES"]
+    .map((key) => `${key}=frame-deny@file,robots-deny@file`),
+}
+
 /** Installs Docker the way its own documentation tells a new user to. */
 const CLOUD_INIT = `#cloud-config
 runcmd:
@@ -433,7 +440,10 @@ async function userJourney(ctx: Ctx, target: Target, ip: string): Promise<void> 
   ]
   await run(["-n", ...answers.flatMap((answer) => ["--var", answer])])
   await run(["env", "setup"])
-  for (const stack of STACKS) await run(["stack", "add", stack, "-s", SERVER, "-n"])
+  for (const stack of STACKS) {
+    const vars = (STACK_VARS[stack] ?? []).flatMap((answer) => ["--var", answer])
+    await run(["stack", "add", stack, "-s", SERVER, "-n", ...vars])
+  }
   await run(["deploy", SERVER], 600_000)
 
   const envPath = join(project, "servers", SERVER, ".env")
