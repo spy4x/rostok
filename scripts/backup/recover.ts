@@ -1,11 +1,21 @@
 import { log } from "../+lib.ts"
 
-interface RepoReport {
+export interface RepoReport {
   name: string
   status: "healthy" | "partial" | "broken"
   goodSnapshots: number
   badSnapshots: number
   errors: string[]
+}
+
+/** Optional dependencies for testing {@link main} without real stdin, env, or process exits. */
+export interface RecoverDeps {
+  password?: string
+  basePath?: string
+  dryRun?: boolean
+  confirm?: (prompt: string) => boolean
+  resticBin?: string
+  exit?: (code: number) => void
 }
 
 /**
@@ -18,19 +28,25 @@ interface RepoReport {
  *
  * Run: deno run -A --env-file=<env file> scripts/backup/recover.ts [--dry-run]
  */
-async function main() {
-  const password = Deno.env.get("BACKUPS_PASSWORD")
+export async function main(deps: RecoverDeps = {}): Promise<void> {
+  const password = deps.password ?? Deno.env.get("BACKUPS_PASSWORD")
   if (!password) throw new Error("BACKUPS_PASSWORD not set")
 
-  const basePath = Deno.env.get("PATH_BACKUPS")?.replace("~", Deno.env.get("HOME") || "~")
+  const basePath = deps.basePath ??
+    Deno.env.get("PATH_BACKUPS")?.replace("~", Deno.env.get("HOME") || "~")
   if (!basePath) throw new Error("PATH_BACKUPS not set")
+
+  const dryRun = deps.dryRun ?? Deno.args.includes("--dry-run")
+  const askConfirm = deps.confirm ?? confirm
+  const resticBin = deps.resticBin ?? "restic"
+  const exit = deps.exit ?? ((code: number) => Deno.exit(code))
 
   log(`Scanning ${basePath} ...`)
   const repos: RepoReport[] = []
   for await (const entry of Deno.readDir(basePath)) {
     if (!entry.isDirectory) continue
     const repoPath = `${basePath}/${entry.name}`
-    const report = await checkRepo(entry.name, repoPath, password)
+    const report = await checkRepo(entry.name, repoPath, password, resticBin)
     repos.push(report)
   }
 
@@ -52,13 +68,13 @@ async function main() {
     } healthy, ${partial.length} partial, ${broken.length} broken`,
   )
 
-  if (Deno.args.includes("--dry-run")) {
+  if (dryRun) {
     log("\nDry-run: would recover the above. Re-run without --dry-run to execute.")
     return
   }
 
   if (
-    !confirm(
+    !askConfirm(
       `\nProceed with recovery?\n` +
         `  ${partial.length} partial repos: DELETE ALL SNAPSHOTS, keep data packs.\n` +
         `      Existing restore points are gone; the next backup starts a new one.\n` +
@@ -77,7 +93,7 @@ async function main() {
   log("\n========== RECOVERING PARTIAL REPOS ==========")
   for (const r of partial) {
     try {
-      await recoverPartial(`${basePath}/${r.name}`, password)
+      await recoverPartial(`${basePath}/${r.name}`, password, resticBin)
     } catch (err) {
       log(`    ❌ ${r.name}: ${(err as Error).message}`)
       failures.push(r.name)
@@ -87,7 +103,7 @@ async function main() {
   log("\n========== RE-INITIALIZING BROKEN REPOS ==========")
   for (const r of broken) {
     try {
-      await reinitRepo(`${basePath}/${r.name}`, password)
+      await reinitRepo(`${basePath}/${r.name}`, password, resticBin)
     } catch (err) {
       log(`    ❌ ${r.name}: ${(err as Error).message}`)
       failures.push(r.name)
@@ -96,20 +112,31 @@ async function main() {
 
   log("\n========== FINAL CHECK ==========")
   for (const r of repos.filter((r) => r.status !== "healthy")) {
-    const final = await checkRepo(r.name, `${basePath}/${r.name}`, password)
+    const final = await checkRepo(r.name, `${basePath}/${r.name}`, password, resticBin)
     const icon = final.status === "healthy" ? "✅" : final.status === "partial" ? "⚠️ " : "❌"
     console.log(`${icon} ${final.name}: ${final.status}`)
+    if (final.status !== "healthy" && !failures.includes(r.name)) {
+      failures.push(r.name)
+    }
   }
 
-  if (failures.length) {
+  if (failures.length > 0) {
     log(`\n${failures.length} repo(s) could not be recovered: ${failures.join(", ")}`)
+    exit(1)
+    return
   }
   log("\nDone. Re-run the backup: deno run -A --env-file=<env file> scripts/backup/+main.ts")
 }
 
-async function checkRepo(name: string, path: string, password: string): Promise<RepoReport> {
+/** Checks a restic repository's health by running `restic snapshots`. */
+export async function checkRepo(
+  name: string,
+  path: string,
+  password: string,
+  resticBin = "restic",
+): Promise<RepoReport> {
   const errors: string[] = []
-  const cmd = new Deno.Command("restic", {
+  const cmd = new Deno.Command(resticBin, {
     args: ["-r", path, "snapshots"],
     env: { RESTIC_PASSWORD: password },
     stdout: "piped",
@@ -135,7 +162,12 @@ async function checkRepo(name: string, path: string, password: string): Promise<
   return { name, status, goodSnapshots: goodLines.length, badSnapshots: ignoring, errors }
 }
 
-async function recoverPartial(path: string, password: string) {
+/** Repairs a partially corrupted restic repository by clearing snapshots/index/locks and rebuilding the index. */
+export async function recoverPartial(
+  path: string,
+  password: string,
+  resticBin = "restic",
+): Promise<void> {
   log(`  Repairing ${path} ...`)
 
   // Strategy: delete ALL snapshot blobs (corrupted ones can't be referenced by `restic forget`),
@@ -153,7 +185,7 @@ async function recoverPartial(path: string, password: string) {
     }
   }
 
-  const repairCmd = new Deno.Command("restic", {
+  const repairCmd = new Deno.Command(resticBin, {
     args: ["-r", path, "repair", "index"],
     env: { RESTIC_PASSWORD: password },
     stdout: "piped",
@@ -161,13 +193,18 @@ async function recoverPartial(path: string, password: string) {
   })
   const { code, stderr } = await repairCmd.output()
   if (code !== 0) {
-    log(`    ⚠️  repair index failed: ${new TextDecoder().decode(stderr).trim().split("\n")[0]}`)
-  } else {
-    log(`    ✅ repaired (snapshots cleared, packs preserved)`)
+    const detail = new TextDecoder().decode(stderr).trim().split("\n")[0]
+    throw new Error(`repair index failed${detail ? `: ${detail}` : ` (exit code ${code})`}`)
   }
+  log(`    ✅ repaired (snapshots cleared, packs preserved)`)
 }
 
-async function reinitRepo(path: string, password: string) {
+/** Removes and re-initializes a broken restic repository. */
+export async function reinitRepo(
+  path: string,
+  password: string,
+  resticBin = "restic",
+): Promise<void> {
   log(`  Re-initializing ${path} ...`)
   // A swallowed failure here would leave a partially-deleted repo and then
   // init over it, which is worse than not trying.
@@ -179,7 +216,7 @@ async function reinitRepo(path: string, password: string) {
     }
   }
   await Deno.mkdir(path, { recursive: true })
-  const cmd = new Deno.Command("restic", {
+  const cmd = new Deno.Command(resticBin, {
     args: ["-r", path, "init"],
     env: { RESTIC_PASSWORD: password },
     stdout: "piped",
@@ -187,10 +224,10 @@ async function reinitRepo(path: string, password: string) {
   })
   const { code, stderr } = await cmd.output()
   if (code !== 0) {
-    log(`    ❌ init failed: ${new TextDecoder().decode(stderr).trim()}`)
-  } else {
-    log(`    ✅ re-initialized`)
+    const detail = new TextDecoder().decode(stderr).trim()
+    throw new Error(`init failed${detail ? `: ${detail}` : ` (exit code ${code})`}`)
   }
+  log(`    ✅ re-initialized`)
 }
 
 function confirm(prompt: string): boolean {

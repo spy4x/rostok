@@ -7,17 +7,44 @@ import { BackupConfigState, BackupContext, BackupResult, BackupStatus } from "./
 import { readEnvVar, systemEnv } from "@spy4x/server/config/env"
 
 /**
+ * Optional dependencies for testing {@link BackupRunner} without real backups or process exits.
+ */
+export interface BackupRunnerDeps {
+  context?: BackupContext
+  operations?: Pick<
+    BackupOperations,
+    | "manageContainers"
+    | "changeOwnership"
+    | "performResticBackup"
+    | "runAfterSuccess"
+    | "calculateRepositorySizes"
+  >
+  reporter?: Pick<BackupReporter, "sendStartSignal" | "sendNotification" | "printConsoleReport">
+  loadConfigurations?: () => Promise<BackupConfigState[]>
+  exit?: (code: number) => void
+}
+
+/**
  * Main backup orchestration class
  */
-class BackupRunner {
+export class BackupRunner {
   private context: BackupContext
-  private operations: BackupOperations
-  private reporter: BackupReporter
+  private operations: NonNullable<BackupRunnerDeps["operations"]>
+  private reporter: NonNullable<BackupRunnerDeps["reporter"]>
+  private loadConfigs: () => Promise<BackupConfigState[]>
+  private exit: (code: number) => void
 
-  constructor() {
-    this.context = this.initializeContext()
-    this.operations = new BackupOperations(this.context.backupsPassword)
-    this.reporter = new BackupReporter(this.context)
+  constructor(deps: BackupRunnerDeps = {}) {
+    this.context = deps.context ?? this.initializeContext()
+    this.operations = deps.operations ?? new BackupOperations(this.context.backupsPassword)
+    this.reporter = deps.reporter ?? new BackupReporter(this.context)
+    this.loadConfigs = deps.loadConfigurations ??
+      (() =>
+        BackupConfigProcessor.loadConfigurations(
+          this.context.stacksPath,
+          this.context.configsPath,
+        ))
+    this.exit = deps.exit ?? ((code: number) => Deno.exit(code))
   }
 
   /**
@@ -30,14 +57,17 @@ class BackupRunner {
     // Send /start signal to healthchecks (if configured)
     await this.reporter.sendStartSignal()
 
+    let backups: BackupConfigState[] = []
+
     try {
       // Load and validate configurations
-      const backups = await this.loadConfigurations()
+      backups = await this.loadConfigurations()
 
       if (backups.length === 0) {
         console.error("No backup configs found")
         await this.reporter.sendNotification(this.createEmptyResult(0))
-        Deno.exit(1)
+        this.exit(1)
+        return
       }
 
       // Process each backup
@@ -64,11 +94,18 @@ class BackupRunner {
       // Exit with appropriate code
       const failedCount = result.totalCount - result.successCount
       if (failedCount > 0) {
-        Deno.exit(1)
+        this.exit(1)
+        return
       }
     } catch (error) {
       console.error("Fatal error during backup process:", error)
-      Deno.exit(1)
+      try {
+        const result = this.buildFatalResult(backups, error, Date.now() - startTime)
+        await this.reporter.sendNotification(result)
+      } catch (notifyError) {
+        console.error("Failed to send fatal error notification:", notifyError)
+      }
+      this.exit(1)
     }
   }
 
@@ -92,10 +129,7 @@ class BackupRunner {
    * Loads all backup configurations from stacks and server configs
    */
   private async loadConfigurations(): Promise<BackupConfigState[]> {
-    return await BackupConfigProcessor.loadConfigurations(
-      this.context.stacksPath,
-      this.context.configsPath,
-    )
+    return await this.loadConfigs()
   }
 
   /**
@@ -197,6 +231,28 @@ class BackupRunner {
   }
 
   /**
+   * Builds a failure result for an uncaught fatal error, keeping any already-processed
+   * backup states and adding a fatal entry so Healthchecks receives `/fail` and ntfy alerts.
+   */
+  private buildFatalResult(
+    backups: BackupConfigState[],
+    error: unknown,
+    durationMs: number,
+  ): BackupResult {
+    const message = (error instanceof Error ? error.message : String(error)) ||
+      "Unknown fatal error"
+    const fatalEntry: BackupConfigState = {
+      name: "backup-runner",
+      fileName: "+main.ts",
+      sourcePaths: [],
+      status: BackupStatus.ERROR,
+      error: message,
+      errorAtStep: "fatal",
+    }
+    return this.buildResult([...backups, fatalEntry], durationMs)
+  }
+
+  /**
    * Creates an empty result for when no configurations are found
    */
   private createEmptyResult(durationMs: number): BackupResult {
@@ -211,4 +267,6 @@ class BackupRunner {
 }
 
 // Create and run the backup process
-await new BackupRunner().run()
+if (import.meta.main) {
+  await new BackupRunner().run()
+}
