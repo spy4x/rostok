@@ -169,6 +169,15 @@ const CONTAINER_NAMES_AWK = [
 const RECREATE_VAR = "rostok_recreate"
 
 /**
+ * Runs `cmd` with stderr merged into stdout, indents every output line so it
+ * can never match a marker at column 0 (#456), and captures its exit code in
+ * `rcVar` via fd 3 while streaming output via fd 4 (POSIX sh has no pipefail).
+ */
+function runIndentedWithExitCode(rcVar: string, cmd: string): string {
+  return `{ ${rcVar}=\$( { { ${cmd} 2>&1; printf '%s' "\$?" >&3; } | sed 's/^/  /' >&4; } 3>&1 ); } 4>&1`
+}
+
+/**
  * Generate a shell script that deploys all stacks in one SSH session and
  * prints structured `DEPLOY_START`/`DEPLOY_SUCCESS`/`DEPLOY_FAILED`
  * markers `parseDeployResults` reads back.
@@ -219,6 +228,7 @@ export function generateDeployScript(
   for (const [index, stackConfig] of stacks.entries()) {
     const upVar = `rostok_up_${index}`
     const upRcVar = `rostok_up_rc_${index}`
+    const restartRcVar = `rostok_restart_rc_${index}`
     const startedVar = `rostok_started_${index}`
     const beforeVar = `rostok_before_${index}`
     const suspectVar = `rostok_suspect_${index}`
@@ -353,11 +363,16 @@ if [ -n "\$rostok_moved" ]; then
   if [ -n "\$${RECREATE_VAR}" ]; then printf '%s\\n' "\$${RECREATE_VAR}"; fi
 fi
 ${startedVar}=\$(date -u +%Y-%m-%dT%H:%M:%S)
-# up's output is indented, so a line a build step prints is never read as
-# one of this script's markers (#456). Its exit code comes back on fd 3,
-# since sh has no pipefail; fd 4 carries the indented output past the
+# up's and restart's output is indented, so no line they print is read as
+# one of this script's markers (#456, #686). Their exit codes come back on
+# fd 3, since sh has no pipefail; fd 4 carries the indented output past the
 # command substitution, so it still streams.
-{ ${upRcVar}=\$( { { ${compose} up -d --build \${${RECREATE_VAR}:+--force-recreate} 2>&1; printf '%s' "\$?" >&3; } | sed 's/^/  /' >&4; } 3>&1 ); } 4>&1
+${
+      runIndentedWithExitCode(
+        upRcVar,
+        `${compose} up -d --build \${${RECREATE_VAR}:+--force-recreate}`,
+      )
+    }
 if [ "\$${upRcVar}" = 0 ]; then
   ${upVar}=1
 else
@@ -367,9 +382,16 @@ fi
 ${
       needsRestart
         ? `
-echo ${restartingMarker}
-cd ${quotedPathApps} && docker compose ${projectFlag} "\$@" restart 2>&1
-echo ${restartDoneMarker}
+if [ -n "\$${upVar}" ]; then
+  echo ${restartingMarker}
+  ${runIndentedWithExitCode(restartRcVar, `${compose} restart`)}
+  if [ "\$${restartRcVar}" = 0 ]; then
+    echo ${restartDoneMarker}
+  else
+    ${upVar}=
+    echo ${failedMarker}
+  fi
+fi
 `
         : ""
     }

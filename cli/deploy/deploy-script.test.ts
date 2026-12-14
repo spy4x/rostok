@@ -98,6 +98,12 @@ interface FakeDockerOptions {
   upFails?: boolean
   /** Printed by `docker compose ... up` first, as a build step would. */
   upOutput?: string
+  /** Stacks passed to `generateDeployScript`'s `restartStacks` (defaults to none). */
+  restartStacks?: Set<string>
+  /** Makes `docker compose ... restart` exit 1. */
+  restartFails?: boolean
+  /** Printed by `docker compose ... restart` first. */
+  restartOutput?: string
   /** The shell that runs the script (default `sh`). */
   shell?: Shell
 }
@@ -141,6 +147,7 @@ async function runScriptWithFakeDocker(
     const sleptTwice = join(dir, "slept-twice")
     await Deno.writeTextFile(join(dir, "config.yml"), opts.composeConfig ?? "")
     await Deno.writeTextFile(join(dir, "up.txt"), opts.upOutput ?? "")
+    await Deno.writeTextFile(join(dir, "restart.txt"), opts.restartOutput ?? "")
     const ownFile = `/srv/apps/stacks/${stacks[0].name}/compose.yml`
     const ps = (opts.psLines ?? []).map((l) => {
       const [name, id, project = "", files = ownFile] = l.split(" ")
@@ -179,6 +186,9 @@ async function runScriptWithFakeDocker(
         `  *" up "*) cat ${shQuote(join(dir, "up.txt"))}; ${
           opts.upFails ? "echo 'up went wrong'; exit 1" : ":"
         } ;;`,
+        `  *" restart "*) cat ${shQuote(join(dir, "restart.txt"))}; ${
+          opts.restartFails ? "echo 'restart went wrong' >&2; exit 1" : ":"
+        } ;;`,
         `  " ps -a -q --filter "*) awk -F'|' -v p="\${last#label=com.docker.compose.project=}" '$1 == p { print $2 }' "$state" ;;`,
         `  " inspect "*) awk -F'|' -v id="$last" '$2 == id { sub(/^[^|]*[|]/, ""); print }' "$state" ;;`,
         `  " logs "*) cat ${shQuote(join(dir, "logs"))}/"$last" ;;`,
@@ -206,7 +216,7 @@ async function runScriptWithFakeDocker(
       ].join("\n"),
       { mode: 0o755 },
     )
-    const script = generateDeployScript(stacks, pathApps, new Set())
+    const script = generateDeployScript(stacks, pathApps, opts.restartStacks ?? new Set())
     // zsh gets -f, so the developer's own zsh config never changes the result.
     const result = await new Deno.Command(opts.shell === "zsh" ? "zsh" : "sh", {
       args: opts.shell === "zsh" ? ["-f", "-c", script] : ["-c", script],
@@ -979,7 +989,75 @@ Deno.test("generateDeployScript adds restart when stack needs restart", () => {
   const stacks: StackConfig[] = [{ name: "traefik" }]
   const script = generateDeployScript(stacks, "/apps", new Set(["traefik"]))
   assertStringIncludes(script, "RESTARTING:traefik:traefik")
-  assertStringIncludes(script, "docker compose -p 'traefik' \"$@\" restart")
+  assertStringIncludes(
+    script,
+    "docker compose -p 'traefik' --env-file=.env.root --env-file=.env \"$@\" restart",
+  )
+})
+
+for (const shell of SHELLS) {
+  Deno.test(`a stack whose watched file changed restarts with both env files and succeeds (#686, ${shell})`, async () => {
+    const run = await deployFoo({
+      shell,
+      restartStacks: new Set(["foo"]),
+      restartOutput: "DEPLOY_FAILED:foo:foo\n",
+      before: [`foo|c1|/hl-foo|running|0|0|${LONG_AGO}`],
+    })
+    assertEquals(run.result.success, true)
+    assertEquals(
+      run.calls.filter((c) => c.startsWith("compose ") && c.endsWith(" restart")),
+      ["compose -p foo --env-file=.env.root --env-file=.env -f stacks/foo/compose.yml restart"],
+    )
+    assertStringIncludes(run.stdout, "RESTARTING:foo:foo\n")
+    assertStringIncludes(run.stdout, "\n  DEPLOY_FAILED:foo:foo\n")
+    assertStringIncludes(run.stdout, "RESTART_DONE:foo:foo\n")
+    assertStringIncludes(run.stdout, "DEPLOY_SUCCESS:foo:foo")
+  })
+
+  Deno.test(`a stack whose compose restart fails is marked failed and never prints DEPLOY_SUCCESS (#686, ${shell})`, async () => {
+    const run = await deployFoo({
+      shell,
+      restartStacks: new Set(["foo"]),
+      restartFails: true,
+      before: [`foo|c1|/hl-foo|exited|1|0|${AFTER_UP}`],
+      logs: { c1: "boom\n" },
+    })
+    assertEquals(run.result.success, false)
+    assertEquals(run.result.containerFailed, undefined)
+    assertStringIncludes(run.stdout, "DEPLOY_FAILED:foo:foo")
+    assertEquals(run.stdout.split("\n").some((l) => l === "DEPLOY_SUCCESS:foo:foo"), false)
+    assertEquals(run.stdout.split("\n").some((l) => l === "RESTART_DONE:foo:foo"), false)
+    assertStringIncludes(run.result.error ?? "", "  restart went wrong")
+    assertEquals(run.sleeps, [])
+    assertEquals(run.calls.filter((c) => c.startsWith("logs ")), [])
+  })
+
+  Deno.test(`a stack whose up -d fails skips compose restart even when a watched file changed (#686, ${shell})`, async () => {
+    const run = await deployFoo({
+      shell,
+      restartStacks: new Set(["foo"]),
+      upFails: true,
+      before: [`foo|c1|/hl-foo|exited|1|0|${AFTER_UP}`],
+    })
+    assertEquals(run.result.success, false)
+    assertEquals(run.calls.filter((c) => c.startsWith("compose ") && c.endsWith(" restart")), [])
+    assertEquals(run.stdout.includes("RESTARTING:foo:foo"), false)
+    assertStringIncludes(run.stdout, "DEPLOY_FAILED:foo:foo")
+    assertEquals(run.stdout.split("\n").some((l) => l === "DEPLOY_SUCCESS:foo:foo"), false)
+  })
+}
+
+Deno.test("a stack whose restart fails does not print DEPLOY_SUCCESS even when another stack triggers verification (#686)", async () => {
+  const stacks: StackConfig[] = [{ name: "foo" }, { name: "bar" }]
+  const run = await runScriptWithFakeDocker(stacks, {
+    restartStacks: new Set(["foo"]),
+    restartFails: true,
+    before: [`foo|c1|/hl-foo|running|0|0|${LONG_AGO}`, `bar|c2|/hl-bar|running|0|0|${LONG_AGO}`],
+  })
+  const results = parseDeployResults(run.stdout, stacks)
+  assertEquals(results.map((r) => r.success), [false, true])
+  assertEquals(run.stdout.split("\n").some((l) => l === "DEPLOY_SUCCESS:foo:foo"), false)
+  assertEquals(run.stdout.split("\n").some((l) => l === "DEPLOY_VERIFY:foo:foo"), false)
 })
 
 Deno.test("printDeploySummary produces output without errors", () => {
