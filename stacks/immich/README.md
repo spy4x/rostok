@@ -54,11 +54,15 @@ The server keeps data it can download again (reverse geocoding data, for one) in
 `IMMICH_VERSION` now names the major version, `v4`, so a deploy never crosses into the next major
 on its own. A server whose `.env` still says `release` or `v3` stays there: set it to `v4`.
 
-The first deploy with the Postgres 19 image upgrades the database folder in place, from Postgres 14
-to 18, while the database starts; the server may log connection errors until it is done. Back up
-first: stop the stack and copy `${VOLUMES_PATH}/immich/postgres`, or run a `rostok` backup. To roll
-back, restore that copy and set `IMMICH_DB_IMAGE_TAG` and `IMMICH_VERSION` to the old values. See
-the [v4 migration guide](https://immich.app/blog/v4-migration).
+The first deploy with the Postgres 19 image upgrades the database folder in place, from any
+Postgres 14 to 18 to 19, while the database starts; the server may log connection errors until it
+is done. The upgrade needs free disk space for a second copy of the database. Back up first: stop
+the stack and copy `${VOLUMES_PATH}/immich/postgres`, or run a `rostok` backup. To roll back,
+restore that copy and set `IMMICH_DB_IMAGE_TAG` and `IMMICH_VERSION` to the old values.
+
+The upgrade keeps the old database in `${VOLUMES_PATH}/immich/postgres/14.bak` (or the number of
+the old version). Delete it once Immich works, or every backup carries it. See the
+[v4 migration guide](https://immich.app/blog/v4-migration).
 
 ## Access without a login
 
