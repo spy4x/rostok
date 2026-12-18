@@ -6,7 +6,7 @@
 // the container toolkit (see the README).
 //
 // Variable shape:
-//   - IMMICH_VERSION: image tag, `release` like compose.
+//   - IMMICH_VERSION: image tag, the major version (`v4`) so an update never crosses a major.
 //   - IMMICH_DB_PASSWORD, IMMICH_KIOSK_PASSWORD: secrets, generated at `stack add`.
 //   - IMMICH_KIOSK_API_KEY: Immich API key. It can only be created in the Immich UI after the
 //     first deploy, so it is optional here: leave it empty, deploy, create the key, put it in
@@ -45,17 +45,18 @@ export default {
     {
       key: "IMMICH_VERSION",
       question: "Immich image tag?",
-      default: "release",
+      default: "v4",
       required: false,
     },
     {
       key: "IMMICH_KV_IMAGE_TAG",
-      default: "8-bookworm@sha256:ff21bc0f8194dc9c105b769aeabf9585fea6a8ed649c0781caeac5cb3c247884",
+      default: "9@sha256:3add1a336a920ea54770a001ab6feb3da5fceea96a40373a3a2cd469b815f0b7",
       required: false,
     },
     {
       key: "IMMICH_DB_IMAGE_TAG",
-      default: "14-vectorchord0.3.0-pgvectors0.2.0",
+      default:
+        "19-vectorchord1.5.0-upgrade@sha256:0ea64a51f0357fe92ddcc1883c5a84787de27624000d0557c781bff3fad46e1e",
       required: false,
     },
     {

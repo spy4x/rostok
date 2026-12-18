@@ -32,19 +32,37 @@ Declared in `+meta.ts`; `rostok stack add immich` writes them to the server's `.
 
 The kiosk's API key can only be created in Immich (Account settings, API keys) after the first deploy: leave it empty, deploy, create the key, add it to `.env`, deploy again.
 
-| Key                            | Default                              | Meaning                                                       |
-| ------------------------------ | ------------------------------------ | ------------------------------------------------------------- |
-| `IMMICH_DOMAIN`                | `photos.${DOMAIN}`                   | Public host of the web UI                                     |
-| `IMMICH_KIOSK_DOMAIN`          | `kiosk.${DOMAIN}`                    | Public host of the kiosk slideshow                            |
-| `IMMICH_VERSION`               | `release`                            | Image tag of the server, and of machine-learning with `-cuda` |
-| `IMMICH_KV_IMAGE_TAG`          | `8-bookworm@sha256:ff21…`            | Image tag of `valkey` (service `kv`), pinned by digest        |
-| `IMMICH_DB_IMAGE_TAG`          | `14-vectorchord0.3.0-pgvectors0.2.0` | Image tag of Immich's `postgres` (service `db`)               |
-| `IMMICH_KIOSK_IMAGE_TAG`       | `0.48.1`                             | Image tag of `immich-kiosk`                                   |
-| `IMMICH_DB_PASSWORD`           | generated, secret                    | Postgres password                                             |
-| `IMMICH_KIOSK_PASSWORD`        | generated, secret                    | Password of the kiosk page                                    |
-| `IMMICH_KIOSK_API_KEY`         | none, secret                         | API key the kiosk uses to read photos                         |
-| `PATH_PHOTOS`                  | `${VOLUMES_PATH}/photos`             | Host folder of the photo library                              |
-| `IMMICH_KIOSK_EXCLUDED_PEOPLE` | none                                 | Comma-separated Immich person IDs the kiosk never shows       |
+| Key                            | Default                         | Meaning                                                       |
+| ------------------------------ | ------------------------------- | ------------------------------------------------------------- |
+| `IMMICH_DOMAIN`                | `photos.${DOMAIN}`              | Public host of the web UI                                     |
+| `IMMICH_KIOSK_DOMAIN`          | `kiosk.${DOMAIN}`               | Public host of the kiosk slideshow                            |
+| `IMMICH_VERSION`               | `v4`                            | Image tag of the server, and of machine-learning with `-cuda` |
+| `IMMICH_KV_IMAGE_TAG`          | `9@sha256:3add…`                | Image tag of `valkey` (service `kv`), pinned by digest        |
+| `IMMICH_DB_IMAGE_TAG`          | `19-vectorchord1.5.0-upgrade@…` | Image tag of Immich's `postgres` (service `db`)               |
+| `IMMICH_KIOSK_IMAGE_TAG`       | `0.48.1`                        | Image tag of `immich-kiosk`                                   |
+| `IMMICH_DB_PASSWORD`           | generated, secret               | Postgres password                                             |
+| `IMMICH_KIOSK_PASSWORD`        | generated, secret               | Password of the kiosk page                                    |
+| `IMMICH_KIOSK_API_KEY`         | none, secret                    | API key the kiosk uses to read photos                         |
+| `PATH_PHOTOS`                  | `${VOLUMES_PATH}/photos`        | Host folder of the photo library                              |
+| `IMMICH_KIOSK_EXCLUDED_PEOPLE` | none                            | Comma-separated Immich person IDs the kiosk never shows       |
+
+The server keeps data it can download again (reverse geocoding data, for one) in
+`${VOLUMES_PATH}/immich-cache`, outside the backed-up `${VOLUMES_PATH}/immich`.
+
+## Upgrading from Immich v3
+
+`IMMICH_VERSION` now names the major version, `v4`, so a deploy never crosses into the next major
+on its own. A server whose `.env` still says `release` or `v3` stays there: set it to `v4`.
+
+The first deploy with the Postgres 19 image upgrades the database folder in place, from any
+Postgres 14 to 18 to 19, while the database starts; the server may log connection errors until it
+is done. The upgrade needs free disk space for a second copy of the database. Back up first: stop
+the stack and copy `${VOLUMES_PATH}/immich/postgres`, or run a `rostok` backup. To roll back,
+restore that copy and set `IMMICH_DB_IMAGE_TAG` and `IMMICH_VERSION` to the old values.
+
+The upgrade keeps the old database in `${VOLUMES_PATH}/immich/postgres/14.bak` (or the number of
+the old version). Delete it once Immich works, or every backup carries it. See the
+[v4 migration guide](https://immich.app/blog/v4-migration).
 
 ## Access without a login
 
