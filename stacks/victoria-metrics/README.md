@@ -83,9 +83,12 @@ The Grafana password is required. On a server that already runs the stack, run
 
 ### Upgrade note: cAdvisor moved to another registry
 
-cAdvisor v0.49.2 cannot talk to Docker 29, so container metrics were empty while the scrape
-target looked healthy. The stack now runs `ghcr.io/google/cadvisor`, whose tags have no `v`. An
-existing deployment has to do this:
+cAdvisor v0.49.2 speaks Docker API 1.41 at most. A Docker that asks for a newer one, such as 29.1
+with its minimum of 1.44, refuses it. Where Docker still accepts 1.41, a slow answer while cAdvisor
+starts, as after a reboot, ends the same way: cAdvisor falls back to API 1.24, is refused and never
+tries again. Container metrics then stay empty while the scrape target looks healthy. The stack now
+runs `ghcr.io/google/cadvisor`, where 0.61.1 has neither fault. An existing deployment has to do
+this:
 
 1. If the server's `.env` sets `VICTORIA_METRICS_CADVISOR_IMAGE_TAG` (it does under
    `IMAGE_POLICY=pinned`), set it to `0.61.1`. An old value such as `v0.49.2` names an image that
@@ -93,12 +96,13 @@ existing deployment has to do this:
 2. In your `promtail.yml`, set `positions.filename` to `/var/lib/promtail/positions.yaml` and add
    the `filters` of the sample below. With the old path the positions are still lost each time the
    container is recreated. The first start with the new path reads the existing logs once more.
-3. In your `scrape.yml`, give the `cadvisor` job the `scrape_interval` and
-   `metric_relabel_configs` of the sample below. cAdvisor now exports only three container labels,
-   `com.docker.compose.project`, `com.docker.compose.service` and
-   `com.docker.compose.project.working_dir`: a rule or dashboard that reads another one stops
+3. In your `scrape.yml`, name the job `cadvisor`, which the `ContainerMetricsMissing` alert reads,
+   and give it the `scrape_interval` and `metric_relabel_configs` of the sample below. cAdvisor now
+   exports only three container labels, `com.docker.compose.project`, `com.docker.compose.service`
+   and `com.docker.compose.project.working_dir`: a rule or dashboard that reads another one stops
    matching.
-4. Run `rostok deploy <server>`.
+4. Run `rostok deploy <server>`, then `docker restart hl-vmagent` on the server. A deploy does not
+   restart vmagent when only `scrape.yml` changed, so it would keep the old rules.
 
 ## Grafana
 

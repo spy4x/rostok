@@ -220,9 +220,9 @@ async function sample<T>(heading: string): Promise<T> {
   return parse(block.slice(start, block.indexOf("```", start))) as T
 }
 
-Deno.test("victoria-metrics: cAdvisor comes from the registry that has Docker 29 support", async () => {
-  // v0.49.2 on gcr.io speaks Docker API 1.24: Docker 29 refuses it, so cAdvisor exported no
-  // container while its target stayed up. Newer images are on ghcr.io only, tagged without a `v`.
+Deno.test("victoria-metrics: cAdvisor runs a version that works with Docker 29", async () => {
+  // v0.49.2 speaks API 1.41 at most, and falls back to 1.24 for good when Docker answers slowly at
+  // its start. Docker then refuses it, and it exports no container while its target stays up.
   const image = (services.cadvisor as { image?: string }).image
   assertEquals(image, "ghcr.io/google/cadvisor:${VICTORIA_METRICS_CADVISOR_IMAGE_TAG:-0.61.1}")
   const { default: meta } = await import("./+meta.ts")
