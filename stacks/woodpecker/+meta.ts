@@ -40,7 +40,17 @@ export default {
       required: false,
     },
     {
+      key: "WOODPECKER_CI_CPU_SHARES",
+      default: "0",
+      required: false,
+    },
+    {
       key: "WOODPECKER_CI_MEM_LIMIT",
+      default: "0",
+      required: false,
+    },
+    {
+      key: "WOODPECKER_CI_SHM_SIZE",
       default: "0",
       required: false,
     },

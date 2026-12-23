@@ -92,21 +92,35 @@ Deno.test("ci-agent compose.yml: can share a server with the woodpecker stack an
 
 /** The step limit and label lines of the agent's environment. */
 const limits = (s: Service) =>
-  s.environment.filter((e) => /^WOODPECKER_(BACKEND_DOCKER_LIMIT_MEM|AGENT_LABELS)/.test(e))
+  s.environment.filter((e) => /^WOODPECKER_(BACKEND_DOCKER_LIMIT_|AGENT_LABELS)/.test(e))
 
-Deno.test("ci-agent compose.yml: no memory limit and no labels unless set", async () => {
+Deno.test("ci-agent compose.yml: no step limit and no labels unless set", async () => {
   assertEquals(limits(await agent(env)), [
+    // Docker reads 0 as its own default: 1024 shares and a 64 MB /dev/shm.
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_SET=",
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_SHARES=0",
     "WOODPECKER_BACKEND_DOCKER_LIMIT_MEM=0",
     "WOODPECKER_BACKEND_DOCKER_LIMIT_MEM_SWAP=0",
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_SHM_SIZE=0",
     "WOODPECKER_AGENT_LABELS=",
   ])
 })
 
-Deno.test("ci-agent compose.yml: passes the memory limit to memory and swap, and the labels", async () => {
-  const set = { ...env, CI_AGENT_MEM_LIMIT: "8589934592", CI_AGENT_AGENT_LABELS: "!size=small" }
+Deno.test("ci-agent compose.yml: passes each step limit on, memory to swap too, and the labels", async () => {
+  const set = {
+    ...env,
+    CI_AGENT_CPU_SET: "2-5",
+    CI_AGENT_CPU_SHARES: "256",
+    CI_AGENT_MEM_LIMIT: "8589934592",
+    CI_AGENT_SHM_SIZE: "2147483648",
+    CI_AGENT_AGENT_LABELS: "!size=small",
+  }
   assertEquals(limits(await agent(set)), [
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_SET=2-5",
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_SHARES=256",
     "WOODPECKER_BACKEND_DOCKER_LIMIT_MEM=8589934592",
     "WOODPECKER_BACKEND_DOCKER_LIMIT_MEM_SWAP=8589934592",
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_SHM_SIZE=2147483648",
     "WOODPECKER_AGENT_LABELS=!size=small",
   ])
 })

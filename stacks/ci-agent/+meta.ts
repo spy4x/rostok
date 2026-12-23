@@ -39,7 +39,17 @@ export default {
       required: false,
     },
     {
+      key: "CI_AGENT_CPU_SHARES",
+      default: "0",
+      required: false,
+    },
+    {
       key: "CI_AGENT_MEM_LIMIT",
+      default: "0",
+      required: false,
+    },
+    {
+      key: "CI_AGENT_SHM_SIZE",
       default: "0",
       required: false,
     },

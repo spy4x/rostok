@@ -45,28 +45,37 @@ Deno.test("woodpecker compose.yml: the web UI route keeps port 8000 next to the 
   assertEquals(labels["traefik.http.services.hl-woodpecker.loadbalancer.server.port"], "8000")
 })
 
-Deno.test("woodpecker compose.yml: the agent passes the memory limit to memory and swap, and the labels", async () => {
+Deno.test("woodpecker compose.yml: the agent passes each step limit on, memory to swap too, and the labels", async () => {
   const agentEnv = async (env: Record<string, string>) => {
     const compose = parse(await renderCompose("woodpecker", env)) as {
       services: Record<string, { environment: string[] }>
     }
     return compose.services["woodpecker-agent"].environment.filter((e) =>
-      /^WOODPECKER_(BACKEND_DOCKER_LIMIT_MEM|AGENT_LABELS)/.test(e)
+      /^WOODPECKER_(BACKEND_DOCKER_LIMIT_|AGENT_LABELS)/.test(e)
     )
   }
   assertEquals(await agentEnv(base), [
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_SET=",
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_SHARES=0",
     "WOODPECKER_BACKEND_DOCKER_LIMIT_MEM=0",
     "WOODPECKER_BACKEND_DOCKER_LIMIT_MEM_SWAP=0",
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_SHM_SIZE=0",
     "WOODPECKER_AGENT_LABELS=",
   ])
   const set = {
     ...base,
+    WOODPECKER_CI_CPU_SET: "2-5",
+    WOODPECKER_CI_CPU_SHARES: "256",
     WOODPECKER_CI_MEM_LIMIT: "6442450944",
+    WOODPECKER_CI_SHM_SIZE: "1073741824",
     WOODPECKER_CI_AGENT_LABELS: "size=small",
   }
   assertEquals(await agentEnv(set), [
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_SET=2-5",
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_SHARES=256",
     "WOODPECKER_BACKEND_DOCKER_LIMIT_MEM=6442450944",
     "WOODPECKER_BACKEND_DOCKER_LIMIT_MEM_SWAP=6442450944",
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_SHM_SIZE=1073741824",
     "WOODPECKER_AGENT_LABELS=size=small",
   ])
 })
