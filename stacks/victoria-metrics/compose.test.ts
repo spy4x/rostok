@@ -205,3 +205,125 @@ Deno.test("victoria-metrics: TargetDown names the project of a series", async ()
   // Two projects firing the same alert at once arrive as two pushes, each titled by its project.
   assertEquals(text.includes("group_by: [alertname, server, project]"), true)
 })
+
+/** The value of a `--flag=value` in a service's command, with compose's `$$` read as `$`. */
+function flag(service: string, name: string): string | undefined {
+  const arg = services[service].command?.find((f) => f.startsWith(`--${name}=`))
+  return arg?.slice(name.length + 3).replaceAll("$$", "$")
+}
+
+/** The README's sample config file that follows `heading`. */
+async function sample<T>(heading: string): Promise<T> {
+  const readme = await Deno.readTextFile(new URL("./README.md", import.meta.url))
+  const block = readme.slice(readme.indexOf(heading))
+  const start = block.indexOf("```yaml") + 7
+  return parse(block.slice(start, block.indexOf("```", start))) as T
+}
+
+Deno.test("victoria-metrics: cAdvisor runs a version that works with Docker 29", async () => {
+  // v0.49.2 speaks API 1.41 at most, and falls back to 1.24 for good when Docker answers slowly at
+  // its start. Docker then refuses it, and it exports no container while its target stays up.
+  const image = (services.cadvisor as { image?: string }).image
+  assertEquals(image, "ghcr.io/google/cadvisor:${VICTORIA_METRICS_CADVISOR_IMAGE_TAG:-0.61.1}")
+  const { default: meta } = await import("./+meta.ts")
+  const tag = meta.variables.find((v) => v.key === "VICTORIA_METRICS_CADVISOR_IMAGE_TAG")
+  assertEquals(tag?.default, "0.61.1")
+})
+
+Deno.test("victoria-metrics: cAdvisor exports the compose labels and no other label", () => {
+  // Every other container label would be stored with each series. `scrape.yml` filters on these.
+  assertEquals(flag("cadvisor", "store_container_labels"), "false")
+  assertEquals(flag("cadvisor", "whitelisted_container_labels")?.split(","), [
+    "com.docker.compose.project",
+    "com.docker.compose.service",
+    "com.docker.compose.project.working_dir",
+  ])
+})
+
+Deno.test("victoria-metrics: cAdvisor skips the load and pressure metrics nobody reads", () => {
+  const disabled = flag("cadvisor", "disable_metrics")?.split(",") ?? []
+  assertEquals(["cpuLoad", "pressure"].filter((m) => !disabled.includes(m)), [])
+})
+
+Deno.test("victoria-metrics: cAdvisor reads and is scraped every 30 seconds", async () => {
+  assertEquals(flag("cadvisor", "housekeeping_interval"), "30s")
+  const scrape = await sample<{ scrape_configs: { job_name: string; scrape_interval?: string }[] }>(
+    "`scrape.yml`, the scrape targets:",
+  )
+  const job = scrape.scrape_configs.find((j) => j.job_name === "cadvisor")
+  assertEquals(job?.scrape_interval, "30s")
+})
+
+Deno.test("victoria-metrics: the sample scrape.yml drops containers of no compose project", async () => {
+  const scrape = await sample<
+    { scrape_configs: { job_name: string; metric_relabel_configs?: unknown }[] }
+  >("`scrape.yml`, the scrape targets:")
+  const job = scrape.scrape_configs.find((j) => j.job_name === "cadvisor")
+  assertEquals(job?.metric_relabel_configs, [
+    { action: "drop", if: '{name!="",container_label_com_docker_compose_project=""}' },
+  ])
+})
+
+Deno.test("victoria-metrics: node-exporter skips container interfaces and keeps the others", () => {
+  // Each container's short-lived `veth*` left its own set of series behind.
+  for (
+    const name of [
+      "collector.netdev.device-exclude",
+      "collector.netclass.ignored-devices",
+      "collector.arp.device-exclude",
+    ]
+  ) {
+    const skipped = new RegExp(flag("node-exporter", name) ?? "^$")
+    const devices = ["veth1a2b3c4", "br-0123456789ab", "eth0", "enp5s0", "wg0", "docker0", "br-lan"]
+    assertEquals(devices.filter((d) => skipped.test(d)), ["veth1a2b3c4", "br-0123456789ab"], name)
+  }
+})
+
+Deno.test("victoria-metrics: both stores write recent data to disk once a minute", () => {
+  // The default of 5 seconds wrote small files to the SSD all day.
+  for (const store of ["victoria-metrics", "victoria-logs"]) {
+    assertEquals(flag(store, "inmemoryDataFlushInterval"), "60s", store)
+  }
+})
+
+interface Promtail {
+  positions: { filename: string }
+  scrape_configs: { docker_sd_configs: { filters?: { name: string; values: string[] }[] }[] }[]
+}
+
+Deno.test("victoria-metrics: promtail's positions survive a recreated container", async () => {
+  // In the container's own layer they were lost, and every log was read and stored again. The
+  // mount is a directory: promtail replaces the file by rename, which a mounted file refuses.
+  const promtail = await sample<Promtail>("`promtail.yml`, docker container logs")
+  assertEquals(promtail.positions.filename, "/var/lib/promtail/positions.yaml")
+  assertEquals(
+    services.promtail.volumes?.includes(
+      "${VOLUMES_PATH}/victoria-metrics/promtail:/var/lib/promtail:z",
+    ),
+    true,
+  )
+})
+
+Deno.test("victoria-metrics: the sample promtail.yml reads compose projects only", async () => {
+  // Only `filters` keep promtail off a container: a relabel `keep` rule still attaches to it.
+  const promtail = await sample<Promtail>("`promtail.yml`, docker container logs")
+  const filters = promtail.scrape_configs.flatMap((j) => j.docker_sd_configs.map((d) => d.filters))
+  assertEquals(filters, [[{ name: "label", values: ["com.docker.compose.project"] }]])
+})
+
+Deno.test("victoria-metrics: an alert fires when cAdvisor answers but reports no container", () => {
+  // TargetDown cannot see it: `up` stays 1. The join holds without a `server` label.
+  const { content } = (compose as unknown as { configs: Record<string, { content: string }> })
+    .configs["host-alerts"]
+  const { groups } = parse(content) as {
+    groups: { rules: { alert: string; expr: string; for: string }[] }[]
+  }
+  const rule = groups[0].rules.find((r) => r.alert === "ContainerMetricsMissing")
+  assertEquals(
+    [rule?.expr, rule?.for],
+    [
+      'up{job="cadvisor"} == 1 unless on(server, project, job, instance) container_last_seen{name!=""}',
+      "10m",
+    ],
+  )
+})

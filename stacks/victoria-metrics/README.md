@@ -56,9 +56,11 @@ unit means months.
 vmalert evaluates two sets of rules and Alertmanager sends what fires to ntfy, resolved alerts
 too, grouped by alert and server and repeated every 4 hours:
 
-- **Host rules**, built into `compose.yml`: a scrape target down for 5 minutes, a disk under 10%
-  free, memory under 5% available, a 15-minute load over twice the CPU count, and a temperature
-  sensor for 15 minutes within 5 °C of its critical limit, or at 95 °C when it reports none.
+- **Host rules**, built into `compose.yml`: a scrape target down for 5 minutes, a cAdvisor that
+  answers but reports no container for 10 minutes (the scrape job must be named `cadvisor` and
+  keep the `container_last_seen` metric), a disk under 10% free, memory under 5% available, a
+  15-minute load over twice the CPU count, and a temperature sensor for 15 minutes within 5 °C of
+  its critical limit, or at 95 °C when it reports none.
   Each ntfy message is titled "<server>: <alert>", so the hosts are easy to tell apart.
 - **Your own rules**: every `*.yml` file in `servers/<server>/configs/victoria-metrics/alerts/` of
   your rostok project, in vmalert's rule format. `rostok deploy` copies that folder to the server
@@ -78,6 +80,29 @@ alerts stay in Alertmanager and nothing is sent.
 
 The Grafana password is required. On a server that already runs the stack, run
 `rostok stack add victoria-metrics -s <server>` once to fill the new keys, then `rostok deploy`.
+
+### Upgrade note: cAdvisor moved to another registry
+
+cAdvisor v0.49.2 speaks Docker API 1.41 at most. A Docker that asks for a newer one, such as 29.1
+with its minimum of 1.44, refuses it. Where Docker still accepts 1.41, a slow answer while cAdvisor
+starts, as after a reboot, ends the same way: cAdvisor falls back to API 1.24, is refused and never
+tries again. Container metrics then stay empty while the scrape target looks healthy. The stack now
+runs `ghcr.io/google/cadvisor`, where 0.61.1 has neither fault. An existing deployment has to do
+this:
+
+1. If the server's `.env` sets `VICTORIA_METRICS_CADVISOR_IMAGE_TAG` (it does under
+   `IMAGE_POLICY=pinned`), set it to `0.61.1`. An old value such as `v0.49.2` names an image that
+   does not exist there, and the deploy fails to pull it.
+2. In your `promtail.yml`, set `positions.filename` to `/var/lib/promtail/positions.yaml` and add
+   the `filters` of the sample below. With the old path the positions are still lost each time the
+   container is recreated. The first start with the new path reads the existing logs once more.
+3. In your `scrape.yml`, name the job `cadvisor`, which the `ContainerMetricsMissing` alert reads,
+   and give it the `scrape_interval` and `metric_relabel_configs` of the sample below. cAdvisor now
+   exports only three container labels, `com.docker.compose.project`, `com.docker.compose.service`
+   and `com.docker.compose.project.working_dir`: a rule or dashboard that reads another one stops
+   matching.
+4. Run `rostok deploy <server>`, then `docker restart hl-vmagent` on the server. A deploy does not
+   restart vmagent when only `scrape.yml` changed, so it would keep the old rules.
 
 ## Grafana
 
@@ -155,9 +180,14 @@ scrape_configs:
       - targets: ["hl-node-exporter:9100"]
         labels: { server: "<server>" }
   - job_name: cadvisor
+    scrape_interval: 30s
     static_configs:
       - targets: ["hl-cadvisor:8080"]
         labels: { server: "<server>" }
+    # Containers without a compose project: CI steps, test databases, one-off `docker run`s.
+    metric_relabel_configs:
+      - action: drop
+        if: '{name!="",container_label_com_docker_compose_project=""}'
   - job_name: victoria-metrics
     static_configs:
       - targets: ["hl-victoria-metrics:8428"]
@@ -174,7 +204,7 @@ scrape_configs:
 server:
   disable: true
 positions:
-  filename: /tmp/positions.yaml
+  filename: /var/lib/promtail/positions.yaml
 clients:
   - url: http://hl-victoria-logs:9428/insert/loki/api/v1/push
 scrape_configs:
@@ -182,10 +212,27 @@ scrape_configs:
     docker_sd_configs:
       - host: unix:///var/run/docker.sock
         refresh_interval: 15s
+        # Compose projects only, not CI steps or test databases. Docker applies `filters`; a
+        # relabel `keep` rule does not stop promtail from attaching to a container.
+        filters:
+          - name: label
+            values: ["com.docker.compose.project"]
     relabel_configs:
       - source_labels: ["__meta_docker_container_name"]
         regex: "/(.*)"
         target_label: container
+  # A container you want that has no compose project needs a job of its own:
+  # - job_name: my-container
+  #   docker_sd_configs:
+  #     - host: unix:///var/run/docker.sock
+  #       refresh_interval: 15s
+  #       filters:
+  #         - name: name
+  #           values: ["^/my-container$"]
+  #   relabel_configs:
+  #     - source_labels: ["__meta_docker_container_name"]
+  #       regex: "/(.*)"
+  #       target_label: container
 ```
 
 ## Image tags
@@ -201,4 +248,4 @@ Under `IMAGE_POLICY=pinned`, `rostok stack add` writes the exact version, and
 | `VICTORIA_METRICS_LOGS_IMAGE_TAG`          | `v1.51.0`  | `victoriametrics/victoria-logs` (service `victoria-logs`)       |
 | `VICTORIA_METRICS_PROMTAIL_IMAGE_TAG`      | `3.2.1`    | `grafana/promtail` (service `promtail`)                         |
 | `VICTORIA_METRICS_NODE_EXPORTER_IMAGE_TAG` | `latest`   | `prom/node-exporter` (service `node-exporter`)                  |
-| `VICTORIA_METRICS_CADVISOR_IMAGE_TAG`      | `v0.49.2`  | `gcr.io/cadvisor/cadvisor` (service `cadvisor`)                 |
+| `VICTORIA_METRICS_CADVISOR_IMAGE_TAG`      | `0.61.1`   | `ghcr.io/google/cadvisor` (service `cadvisor`)                  |
