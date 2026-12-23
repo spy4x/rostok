@@ -28,7 +28,9 @@ declare a key, so both stacks can live on one server.
 | `CI_AGENT_SECRET`        | asked, secret | A copy of the server's `WOODPECKER_AGENT_SECRET`               |
 | `CI_AGENT_MAX_WORKFLOWS` | `4`           | Workflows the agent runs at once                               |
 | `CI_AGENT_CPU_SET`       | empty (all)   | CPUs workflows may use, such as `2-5,8-11`                     |
+| `CI_AGENT_CPU_SHARES`    | `0` (1024)    | CPU priority of a workflow container, such as `256`            |
 | `CI_AGENT_MEM_LIMIT`     | `0` (none)    | Memory per workflow container in bytes, swap included          |
+| `CI_AGENT_SHM_SIZE`      | `0` (64 MB)   | `/dev/shm` per workflow container in bytes                     |
 | `CI_AGENT_AGENT_LABELS`  | empty         | Labels the agent reports, such as `!size=small` ("Labels")     |
 
 Deploy stops with an error while the gRPC host or the secret is empty.
@@ -39,6 +41,17 @@ limits. Size `CI_AGENT_MAX_WORKFLOWS` to the machine's free memory and cores, an
 `CI_AGENT_MEM_LIMIT` (for example `10737418240`, 10 GiB) so one step that leaks or builds something
 large hits its own limit instead of pushing the machine's other work into swap. Measure first:
 `docker stats` on the `wp_*` containers during your heaviest pipeline.
+
+`CI_AGENT_CPU_SHARES` sets how much CPU a workflow container gets against the machine's other
+containers, which have 1024 unless set otherwise. A lower value, such as `256`, makes CI yield to
+them. It only matters while CPUs are contended: on an idle machine a step still uses every CPU it
+is allowed.
+
+`CI_AGENT_SHM_SIZE` sets the size of `/dev/shm`, a folder kept in memory. Docker's 64 MB is too
+small for a browser profile or a throwaway database; with more (for example `2147483648`, 2 GiB) a
+step can keep them there instead of writing to the disk. What a step writes to `/dev/shm` counts
+towards `CI_AGENT_MEM_LIMIT`, so a process that goes over that limit is killed even while `/dev/shm`
+has room. Raise both together.
 
 ## Labels
 
