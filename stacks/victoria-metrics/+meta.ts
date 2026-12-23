@@ -87,7 +87,7 @@ export default {
     },
     {
       key: "VICTORIA_METRICS_CADVISOR_IMAGE_TAG",
-      default: "v0.49.2",
+      default: "0.61.1",
       required: false,
     },
   ],
