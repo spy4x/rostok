@@ -36,7 +36,7 @@ services:
       - "--storageDataPath=/storage"
       # A number without a unit means months.
       - "--retentionPeriod=14d"
-      # Fewer small SSD writes. An unclean kill loses up to a minute of data, a clean stop none.
+      # Fewer small SSD writes. An unclean kill loses up to two minutes of data, a clean stop none.
       - "--inmemoryDataFlushInterval=60s"
       - "--httpListenAddr=:8428"
       # No `--promscrape.config`: vmagent scrapes `scrape.yml` and writes here. Both scraping it
@@ -87,7 +87,7 @@ services:
       - "--storageDataPath=/storage"
       # A number without a unit means months.
       - "--retentionPeriod=14d"
-      # Fewer small SSD writes. An unclean kill loses up to a minute of data, a clean stop none.
+      # Fewer small SSD writes. An unclean kill loses up to two minutes of data, a clean stop none.
       - "--inmemoryDataFlushInterval=60s"
       - "--httpListenAddr=:9428"
     volumes:
