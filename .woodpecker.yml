@@ -10,6 +10,11 @@ when:
   - event: tag
     ref: refs/tags/v*
 
+# Route `now/<slug>` pull requests to the reserved `!lane=now/` CI lanes; other PRs match
+# general `lane=*` agents, and push/tag/cron events leave CI_COMMIT_SOURCE_BRANCH empty.
+labels:
+  lane: "${CI_COMMIT_SOURCE_BRANCH:0:4}"
+
 steps:
   # Lints every file named `Dockerfile` or `Dockerfile.*` in the checkout, so a new stack's
   # Dockerfile is picked up without editing this step (#65), while a file like
