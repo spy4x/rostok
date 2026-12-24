@@ -17,7 +17,7 @@ export default {
   variables: [
     {
       key: "GITEA_DB_IMAGE_TAG",
-      default: "18-alpine",
+      default: "19-alpine",
       required: false,
     },
     {

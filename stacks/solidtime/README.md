@@ -13,7 +13,7 @@ front of it.
 | `hl-solidtime`           | Web app and API on `SOLIDTIME_DOMAIN`; runs the migrations on start |
 | `hl-solidtime-scheduler` | Scheduled jobs (reminder mails, clean-up)                           |
 | `hl-solidtime-queue`     | Queue worker (mails, exports)                                       |
-| `hl-solidtime-db`        | PostgreSQL 18                                                       |
+| `hl-solidtime-db`        | PostgreSQL 19                                                       |
 | `hl-solidtime-gotenberg` | Turns reports into PDFs                                             |
 
 Only `hl-solidtime` joins the `proxy` network. The database and Gotenberg sit on an internal
@@ -25,7 +25,7 @@ fallback font.
 | Variable                        | Default             | Meaning                                                 |
 | ------------------------------- | ------------------- | ------------------------------------------------------- |
 | `SOLIDTIME_IMAGE_TAG`           | `0.23.0`            | Tag of `solidtime/solidtime` (web, scheduler and queue) |
-| `SOLIDTIME_DB_IMAGE_TAG`        | `18-alpine`         | Tag of `postgres`                                       |
+| `SOLIDTIME_DB_IMAGE_TAG`        | `19-alpine`         | Tag of `postgres`                                       |
 | `SOLIDTIME_GOTENBERG_IMAGE_TAG` | `8`                 | Tag of `gotenberg/gotenberg`                            |
 | `SOLIDTIME_DOMAIN`              | `time.${DOMAIN}`    | Public host                                             |
 | `SOLIDTIME_DB_PASSWORD`         | generated           | PostgreSQL password                                     |
@@ -45,7 +45,7 @@ at the top of `compose.yml`.
 The solidtime image is pinned to a release because the web container runs the database migrations
 on every start: an upgrade happens only when you change `SOLIDTIME_IMAGE_TAG`, after the restic
 backup and a read of the release notes. `rostok images outdated` shows newer releases. PostgreSQL
-(`18-alpine`) and Gotenberg (`8`) follow their major line, which gets fixes but no breaking change.
+(`19-alpine`) and Gotenberg (`8`) follow their major line, which gets fixes but no breaking change.
 
 The OAuth key pair that signs the desktop app's and the API's tokens has no variable: on its first
 start the web container runs `php artisan passport:keys`, which writes
@@ -91,6 +91,10 @@ The scheduler's daily usage report and update check, both sent to app.solidtime.
 `backup.ts` stops the stack and backs up `${VOLUMES_PATH}/solidtime`: the database in `postgres/`
 and `storage/`, which holds uploads and the OAuth key pair. Without the key pair, a restored server
 signs out the desktop app and every API token stops working.
+
+An install made before rostok 1.36 keeps Postgres 18 data in
+`${VOLUMES_PATH}/solidtime/postgres/18/docker`: deploy stops until you move it with the upgrade
+script, see [Upgrading Postgres to 19](../../docs/usage/postgres-upgrade.md).
 
 ## Resources
 

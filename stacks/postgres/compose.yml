@@ -13,14 +13,14 @@ services:
   # web service.
   postgres:
     container_name: hl-postgres
-    image: postgres:${POSTGRES_IMAGE_TAG:-18.7-alpine}
+    image: postgres:${POSTGRES_IMAGE_TAG:-19.0-alpine}
     restart: unless-stopped
     environment:
       - POSTGRES_DB=${POSTGRES_DB_NAME:-app}
       - POSTGRES_USER=${POSTGRES_DB_USER:-app}
       - POSTGRES_PASSWORD=${POSTGRES_DB_PASSWORD:?set POSTGRES_DB_PASSWORD}
     volumes:
-      # Postgres 18 keeps its data in /var/lib/postgresql/<major>/docker, so the mount is the
+      # Postgres 18+ keeps its data in /var/lib/postgresql/<major>/docker, so the mount is the
       # parent folder, not /var/lib/postgresql/data.
       - ${VOLUMES_PATH}/postgres/data:/var/lib/postgresql:z
     # Off unless POSTGRES_HOST_PORT is set; then that port on 127.0.0.1, for a script on this host.

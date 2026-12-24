@@ -32,6 +32,7 @@ export const SHIPPED_STACK_FILES: Record<string, readonly string[]> = {
     "after.deploy.ts",
   ],
   glitchtip: [
+    "before.deploy.ts",
     "compose.yml",
   ],
   vaultwarden: [
@@ -143,9 +144,11 @@ export const SHIPPED_STACK_FILES: Record<string, readonly string[]> = {
     "compose.yml",
   ],
   solidtime: [
+    "before.deploy.ts",
     "compose.yml",
   ],
   postgres: [
+    "before.deploy.ts",
     "compose.yml",
   ],
   "docker-registry": [

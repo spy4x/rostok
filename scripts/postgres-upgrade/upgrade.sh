@@ -1,6 +1,8 @@
 #!/bin/sh
-# Moves a rostok stack's Postgres data from the old layout (Postgres 16 or older in
-# <volumes>/<stack>/db) to Postgres 18 in <volumes>/<stack>/postgres, by dump and restore.
+# Moves a rostok stack's Postgres data to Postgres 19 in <volumes>/<stack>/postgres/19/docker,
+# by dump and restore. Supports upgrading both from the legacy layout (Postgres 16 or older in
+# <volumes>/<stack>/db) and from a previous major layout (e.g. Postgres 18 in
+# <volumes>/<stack>/postgres/18/docker).
 #
 # Usage, on the server, as root (or a user that may run docker and move the data folder):
 #   sh upgrade.sh <volumes-path> <stack>        e.g. sh upgrade.sh /srv/volumes gitea
@@ -15,13 +17,18 @@ set -eu
 usage="usage: sh upgrade.sh <volumes-path> <stack>"
 volumes=${1:?$usage}
 stack=${2:?$usage}
-image=${PG_UPGRADE_IMAGE:-postgres:18-alpine}
+image=${PG_UPGRADE_IMAGE:-postgres:19-alpine}
 
-db=hl-$stack-db
-old=$volumes/$stack/db
-new=$volumes/$stack/postgres
+if [ "$stack" = postgres ]; then
+  db=hl-postgres
+  new=$volumes/$stack/data
+else
+  db=hl-$stack-db
+  new=$volumes/$stack/postgres
+fi
+legacy=$volumes/$stack/db
 tmp=$db-upgrade-$$
-# Present from before the old folder is renamed until the new one's row counts match it.
+# Present from before the old folder is moved until the new one's row counts match it.
 # stacks/<stack>/before.deploy.ts reads the same path.
 marker=$new/.upgrade-incomplete
 # The app containers this run stopped, one id per line, until it starts them again or the
@@ -45,41 +52,79 @@ if [ -e "$stopped" ]; then
 $(echo $left_stopped), and they are still stopped. To start them: docker start $(echo $left_stopped)" >&2
 fi
 
-# The new layout keeps each major version in <new>/<major>/docker.
-has_new_data() {
-  for d in "$new"/*/docker; do [ -d "$d" ] && return 0; done
-  return 1
+# Find a previous major version folder (<new>/<major>/docker with major < 19).
+find_old_major() {
+  found=
+  for d in "$new"/*; do
+    [ -d "$d" ] || continue
+    m=${d##*/}
+    case "$m" in *[!0-9]*|"") continue ;; esac
+    if [ "$m" -lt 19 ] && [ -d "$d/docker" ]; then
+      found=$m
+      break
+    fi
+  done
+  printf '%s' "$found"
 }
 
 if [ -e "$marker" ]; then
   previous=unknown
   read -r previous <"$marker" || true
-  [ -e "$previous" ] || [ ! -d "$old" ] || fail "an earlier run stopped before it moved the old \
-data: $old is unchanged and $marker exists. To try again, move $new away, start the old version \
-of the stack, and run this again."
+  if [ ! -e "$previous" ]; then
+    if [ -d "$legacy" ]; then
+      fail "an earlier run stopped before it moved the old data: $legacy is unchanged and $marker \
+exists. To try again, move $new away, start the old version of the stack, and run this again."
+    fi
+    old_m=$(find_old_major)
+    if [ -n "$old_m" ]; then
+      fail "an earlier run stopped before it moved the old data: $new/$old_m is unchanged and \
+$marker exists. To try again, remove $marker, start the old version of the stack, and run this \
+again."
+    fi
+  fi
   fail "an earlier run did not finish: $marker exists, so $new may hold part of the data. \
-Nothing was deleted: the old data folder is $previous. To try again, move $new away, \
-rename that folder back to $old, start the old version of the stack, and run this again."
+Nothing was deleted: the old data folder is $previous. To try again, move $new/19 away if it \
+exists, put that folder back in place, remove $marker, start the old version of the stack, and \
+run this again."
 fi
-if has_new_data; then
-  [ -d "$old" ] && fail "both $old and $new hold data. Move one of them away first."
-  say "already upgraded: $new holds the data. Nothing to do."
+
+old_major=$(find_old_major)
+if [ -d "$new/19/docker" ]; then
+  if [ -d "$legacy" ] || [ -n "$old_major" ]; then
+    fail "both old data and $new/19/docker hold data. Move one of them away first."
+  fi
+  say "already upgraded: $new/19/docker holds the data. Nothing to do."
   exit 0
 fi
-[ -d "$old" ] || fail "no old data folder at $old: nothing to upgrade."
-if [ -e "$new" ] && [ -n "$(ls -A "$new")" ]; then
-  fail "$new exists and is not empty, but holds no Postgres data. Move it away first."
+
+if [ -d "$legacy" ]; then
+  [ -z "$old_major" ] ||
+    fail "both $legacy and $new/$old_major/docker hold data. Move one of them away first."
+  if [ -e "$new" ] && [ -n "$(ls -A "$new")" ]; then
+    fail "$new exists and is not empty, but holds no Postgres data. Move it away first."
+  fi
+  mode=legacy
+  old=$legacy
+  dest=/var/lib/postgresql/data
+  expect_source=$legacy
+elif [ -n "$old_major" ]; then
+  mode=major
+  old=$new/$old_major
+  dest=/var/lib/postgresql
+  expect_source=$new
+else
+  fail "no old data folder at $legacy or $new/<major>/docker (<19): nothing to upgrade."
 fi
 
 # The running container must be the one that uses the old folder.
 source=$(docker inspect -f \
-  '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Source}}{{end}}{{end}}' \
+  "{{range .Mounts}}{{if eq .Destination \"$dest\"}}{{.Source}}{{end}}{{end}}" \
   "$db") || fail "container $db not found. Start the old version of the stack first."
-[ -n "$source" ] || fail "$db mounts nothing at /var/lib/postgresql/data."
+[ -n "$source" ] || fail "$db mounts nothing at $dest."
 # Compared through the parent folders: the data folder itself is readable by postgres only.
 real() { printf '%s/%s' "$(cd "$(dirname "$1")" && pwd -P)" "$(basename "$1")"; }
-[ "$(real "$source")" = "$(real "$old")" ] ||
-  fail "$db uses $source, not $old."
+[ "$(real "$source")" = "$(real "$expect_source")" ] ||
+  fail "$db uses $source, not $expect_source."
 [ "$(docker inspect -f '{{.State.Running}}' "$db")" = true ] ||
   fail "$db is not running. Start the old version of the stack first."
 
@@ -94,7 +139,10 @@ dbname=$(env_of POSTGRES_DB)
 
 major=$(docker exec "$db" psql -X -At -U "$user" -d "$dbname" -c 'SHOW server_version_num')
 major=$((major / 10000))
-[ "$major" -lt 18 ] || fail "$db already runs Postgres $major."
+[ "$major" -lt 19 ] || fail "$db already runs Postgres $major."
+if [ "$mode" = major ] && [ "$major" != "$old_major" ]; then
+  fail "$db runs Postgres $major, but $new holds $old_major/docker."
+fi
 
 stamp=$(date +%Y%m%d-%H%M%S)
 kept=$volumes/$stack/db-pg$major-$stamp
@@ -129,12 +177,36 @@ rollback() {
   docker rm -f "$tmp" >/dev/null 2>&1 || true
   # Read from the folders, not a flag: a signal can land between the rename and the next line.
   # The old folder goes back first: if that fails, the new one keeps its marker, so deploy refuses.
-  [ -e "$old" ] || [ ! -d "$kept" ] || mv "$kept" "$old"
-  if [ -d "$old" ] && [ -e "$marker" ]; then
-    if [ "$(ls -A "$new")" = .upgrade-incomplete ]; then
-      rm -f -- "$marker" && rmdir "$new" 2>/dev/null
-    else
-      mv "$new" "$volumes/$stack/postgres-failed-$stamp"
+  if [ "$mode" = legacy ]; then
+    [ -e "$legacy" ] || [ ! -d "$kept" ] || mv "$kept" "$legacy"
+    if [ -d "$legacy" ] && [ -e "$marker" ]; then
+      if [ "$(ls -A "$new")" = .upgrade-incomplete ]; then
+        rm -f -- "$marker" && rmdir "$new" 2>/dev/null
+      else
+        mv "$new" "$volumes/$stack/postgres-failed-$stamp"
+      fi
+    fi
+  else
+    if [ -e "$marker" ]; then
+      if [ -d "$kept" ] && [ ! -e "$old" ]; then
+        moved_failed=true
+        if [ "$(ls -A "$new")" != .upgrade-incomplete ]; then
+          failed=$volumes/$stack/postgres-failed-$stamp
+          if mkdir -m 755 "$failed"; then
+            for entry in "$new"/*; do
+              [ -e "$entry" ] || continue
+              mv "$entry" "$failed/" || moved_failed=false
+            done
+          else
+            moved_failed=false
+          fi
+        fi
+        if mv "$kept" "$old" && [ "$moved_failed" = true ]; then
+          rm -f -- "$marker"
+        fi
+      elif [ -d "$old" ]; then
+        rm -f -- "$marker"
+      fi
     fi
   fi
   docker start "$db" >/dev/null || true
@@ -161,7 +233,7 @@ tail -n 5 "$dump" | grep -q 'PostgreSQL database cluster dump complete' ||
 
 docker stop "$db" >/dev/null
 # The marker comes before the rename: a kill -9 between the two must not leave the old folder
-# moved away and no marker, or the deploy guard would let Postgres 18 start on an empty folder.
+# moved away and no marker, or the deploy guard would let Postgres 19 start on an empty folder.
 # 755: the postgres user inside the container must pass through it to its own folder.
 mkdir -m 755 "$new" 2>/dev/null || chmod 755 "$new"
 printf '%s\n' "$kept" >"$marker"
@@ -206,10 +278,10 @@ docker rm "$tmp" >/dev/null
 # The app stays stopped until rostok deploy, as the last message says.
 rm -f -- "$stopped"
 # A signal from here on is ignored, so a finished upgrade ends with exit 0 and its message.
-# Before the marker goes: a rollback after it would bring `db` back next to the full new folder
-# with no marker, and the guard would let Postgres 18 start on it.
+# Before the marker goes: a rollback after it would bring old data back next to the full new
+# folder with no marker, and the guard would let Postgres 19 start on it.
 trap '' HUP INT TERM
 done_ok=true
 rm -f -- "$marker"
-say "done. Postgres 18 data is in $new; the app stays stopped until you run rostok deploy."
+say "done. Postgres 19 data is in $new/19/docker; the app stays stopped until you run rostok deploy."
 say "keep $kept and $dump until the app shows your data; then delete them."

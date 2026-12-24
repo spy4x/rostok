@@ -13,11 +13,12 @@
 3. Complete the setup wizard to create the first admin user
 4. Configure event types, availability, and integrations via the UI
 
-## Postgres 18
+## Postgres 19
 
-The database runs Postgres 18, in `${VOLUMES_PATH}/caldiy/postgres`. An install made before rostok
-1.22 keeps Postgres 16 data in `${VOLUMES_PATH}/caldiy/db`: deploy stops until you move it with the
-upgrade script, see [Upgrading Postgres 16 to 18](../../docs/usage/postgres-upgrade.md).
+The database runs Postgres 19, in `${VOLUMES_PATH}/caldiy/postgres/19/docker`. An install made
+before rostok 1.22 keeps Postgres 16 data in `${VOLUMES_PATH}/caldiy/db`, and one from 1.22 to 1.35
+keeps Postgres 18 data in `${VOLUMES_PATH}/caldiy/postgres/18/docker`: deploy stops until you move
+it with the upgrade script, see [Upgrading Postgres to 19](../../docs/usage/postgres-upgrade.md).
 
 ## Environment Variables
 
@@ -28,7 +29,7 @@ upgrade script, see [Upgrading Postgres 16 to 18](../../docs/usage/postgres-upgr
 | `CALDIY_ENCRYPTION_KEY`  | Cal.com credential encryption key. `openssl rand -hex 32`                                                                           |
 | `CALDIY_CRON_API_KEY`    | Shared secret for cron endpoints (`scheduleEmailReminders`, etc.). `openssl rand -hex 24`                                           |
 | `CALDIY_VERSION`         | Image tag (default: `latest`)                                                                                                       |
-| `CALDIY_DB_IMAGE_TAG`    | Image tag of `postgres` in `caldiy-db` (default: `18-alpine`)                                                                       |
+| `CALDIY_DB_IMAGE_TAG`    | Image tag of `postgres` in `caldiy-db` (default: `19-alpine`)                                                                       |
 | `CALDIY_REDIS_IMAGE_TAG` | Image tag of `redis` in `caldiy-redis` (default: `7-alpine`)                                                                        |
 | `CALDIY_CRON_IMAGE_TAG`  | Image tag of `alpine/curl` in `caldiy-cron` (default: `latest`)                                                                     |
 

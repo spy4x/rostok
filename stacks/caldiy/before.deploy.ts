@@ -1,14 +1,15 @@
-// before.deploy.ts — stops a deploy that would start Postgres 18 next to data it cannot read
-// (#363). Up to rostok 1.21, this stack kept Postgres 16 data in `${VOLUMES_PATH}/<stack>/db`.
-// Postgres 18 uses `${VOLUMES_PATH}/<stack>/postgres` instead and would start there with an
+// before.deploy.ts — stops a deploy that would start Postgres 19 next to data it cannot read
+// (#363). Up to rostok 1.21, stacks kept Postgres 16 data in `${VOLUMES_PATH}/<stack>/db`.
+// From 1.22 to 1.35, stacks kept Postgres 18 data in `${VOLUMES_PATH}/<stack>/postgres/18/docker`.
+// Postgres 19 uses `${VOLUMES_PATH}/<stack>/postgres/19/docker` and would start there with an
 // empty database, so the app would look empty. This hook fails the deploy and names the step
-// that fixes it while the old folder exists and the new one holds no data, while an upgrade
-// that did not finish left its marker, and while `<STACK>_DB_IMAGE_TAG` names Postgres 17 or
-// older (that image would make a second, empty cluster in the new folder).
+// that fixes it while older data exists without `postgres/19/docker`, while an upgrade that did
+// not finish left its marker, and while `<STACK>_DB_IMAGE_TAG` names Postgres 18 or older (that
+// image would make a second, empty cluster in the data folder).
 //
-// The same file is in stacks/gitea, stacks/umami and stacks/caldiy (gitea's test checks the
-// copies are equal): the hook contract allows no import out of the stack's own folder, so the
-// stack name comes from this file's own URL.
+// The same file is in stacks/gitea, stacks/umami, stacks/caldiy, stacks/glitchtip and
+// stacks/solidtime (gitea's test checks the copies are equal): the hook contract allows no
+// import out of the stack's own folder, so the stack name comes from this file's own URL.
 
 const UPGRADE_DOC = "https://github.com/spy4x/rostok/blob/main/docs/usage/postgres-upgrade.md"
 
@@ -35,9 +36,10 @@ function shQuote(value: string): string {
  * The check run with the deploy user's own rights, as `sh -c <it> sh <stack folder>`. It reads
  * only folder names, so a user who cannot open the Postgres-owned data folder gets the right
  * answer. It exits CANNOT_ENTER when the deepest existing folder on the path cannot be entered
- * (the stack folder would otherwise read as missing) or `postgres` cannot be listed (its
- * marker and data would read as missing), INCOMPLETE on upgrade.sh's marker, REFUSE when `db`
- * exists and `postgres` holds no `<major>/docker` folder, and 0 otherwise.
+ * (the stack folder would otherwise read as missing), when `postgres` cannot be listed (its
+ * marker and data would read as missing), or when a `<major>` folder inside `postgres` cannot
+ * be entered; INCOMPLETE on upgrade.sh's marker; REFUSE when `db` or any `<major>/docker` with
+ * major < 19 exists without `postgres/19/docker`; and 0 otherwise.
  */
 const CHECK = [
   `p=$1`,
@@ -46,10 +48,20 @@ const CHECK = [
   `q=$1/postgres`,
   `[ ! -e "$q" ] || { [ -x "$q" ] && ls -A -- "$q" >/dev/null 2>&1; } ||`,
   `  { echo "cannot read $q" >&2; exit ${CANNOT_ENTER}; }`,
-  `[ ! -e "$1/postgres/.upgrade-incomplete" ] || exit ${INCOMPLETE}`,
-  `[ -d "$1/db" ] || exit 0`,
-  `for d in "$1"/postgres/*/docker; do [ -d "$d" ] && exit 0; done`,
-  `exit ${REFUSE}`,
+  `[ ! -e "$q/.upgrade-incomplete" ] || exit ${INCOMPLETE}`,
+  `if [ -d "$q/19" ]; then`,
+  `  [ -x "$q/19" ] || { echo "cannot enter $q/19" >&2; exit ${CANNOT_ENTER}; }`,
+  `  [ -d "$q/19/docker" ] && exit 0`,
+  `fi`,
+  `[ -d "$1/db" ] && exit ${REFUSE}`,
+  `for d in "$q"/*; do`,
+  `  [ -d "$d" ] || continue`,
+  `  m=$(basename -- "$d")`,
+  `  case "$m" in *[!0-9]*|"") continue ;; esac`,
+  `  [ -x "$d" ] || { echo "cannot enter $d" >&2; exit ${CANNOT_ENTER}; }`,
+  `  [ "$m" -lt 19 ] && [ -d "$d/docker" ] && exit ${REFUSE}`,
+  `done`,
+  `exit 0`,
 ].join("\n")
 
 /**
@@ -78,8 +90,8 @@ function upgradeCommand(volumesPath: string, stack: string): string {
 export function refusal(volumesPath: string, stack: string): string {
   const dir = `${volumesPath}/${stack}`
   return [
-    `${stack}: ${dir}/db holds data from Postgres 16 or older, and ${dir}/postgres holds none.`,
-    `This version runs Postgres 18 in ${dir}/postgres and would start with an empty database.`,
+    `${stack}: ${dir} holds data from Postgres 18 or older, and ${dir}/postgres/19/docker does not exist.`,
+    `This version runs Postgres 19 in ${dir}/postgres/19/docker and would start with an empty database.`,
     `Move the data first, on the server, while the old version still runs:`,
     upgradeCommand(volumesPath, stack),
     `Then deploy again. Steps and where to get upgrade.sh: ${UPGRADE_DOC}`,
@@ -90,7 +102,7 @@ export function refusal(volumesPath: string, stack: string): string {
 export function incomplete(volumesPath: string, stack: string): string {
   const dir = `${volumesPath}/${stack}`
   return [
-    `${stack}: an upgrade to Postgres 18 did not finish: ${dir}/postgres/.upgrade-incomplete`,
+    `${stack}: an upgrade to Postgres 19 did not finish: ${dir}/postgres/.upgrade-incomplete`,
     `exists, so ${dir}/postgres may hold only part of the data. Run the upgrade again on the`,
     `server; it says how to put the old data back first:`,
     upgradeCommand(volumesPath, stack),
@@ -104,17 +116,17 @@ export function dbTagKey(stack: string): string {
 }
 
 /**
- * The message when `tag` names Postgres 17 or older (`16`, `16.9`, `16-alpine`, a pinned
- * `16.9@sha256:...`), or undefined. A tag with no leading major, such as `latest`, passes.
+ * The message when `tag` names Postgres 18 or older (`16`, `16.9`, `18-alpine`, a pinned
+ * `18.7@sha256:...`), or undefined. A tag with no leading major, such as `latest`, passes.
  */
 export function oldTagRefusal(stack: string, tag: string | undefined): string | undefined {
   const major = Number(tag?.match(/^(\d+)/)?.[1] ?? NaN)
-  if (!(major < 18)) return undefined
+  if (!(major < 19)) return undefined
   const key = dbTagKey(stack)
   return [
-    `${stack}: ${key}=${tag} names Postgres ${major}. This version of the stack needs Postgres 18`,
-    `or later: an older image would start a second, empty database in the new data folder.`,
-    `Set ${key} to an 18 tag such as 18-alpine, or remove it to use the default.`,
+    `${stack}: ${key}=${tag} names Postgres ${major}. This version of the stack needs Postgres 19`,
+    `or later: an older image would start a second, empty database in the data folder.`,
+    `Set ${key} to a 19 tag such as 19-alpine, or remove it to use the default.`,
     `If the stack already holds data, upgrade it first: ${UPGRADE_DOC}`,
   ].join("\n")
 }

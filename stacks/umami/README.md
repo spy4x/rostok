@@ -20,7 +20,7 @@ Web UI: `https://<UMAMI_DOMAIN>`
 | Variable                 | Default           | Meaning                                      |
 | ------------------------ | ----------------- | -------------------------------------------- |
 | `UMAMI_IMAGE_TAG`        | `3.5.0`           | Image tag                                    |
-| `UMAMI_DB_IMAGE_TAG`     | `18-alpine`       | Image tag of `postgres` (service `umami-db`) |
+| `UMAMI_DB_IMAGE_TAG`     | `19-alpine`       | Image tag of `postgres` (service `umami-db`) |
 | `UMAMI_DOMAIN`           | `stats.${DOMAIN}` | Dashboard host                               |
 | `UMAMI_PROXY_DOMAIN`     | `${DOMAIN}`       | Site host that proxies `/umami/` to Umami    |
 | `UMAMI_PROXY_WWW_DOMAIN` | `www.${DOMAIN}`   | The www host of that site                    |
@@ -32,11 +32,12 @@ blockers and Safari tracking prevention leave alone. It applies only to sites th
 Traefik serves. Point the two proxy variables at another host if your site is not on the apex
 domain.
 
-## Postgres 18
+## Postgres 19
 
-The database runs Postgres 18, in `${VOLUMES_PATH}/umami/postgres`. An install made before rostok
-1.22 keeps Postgres 16 data in `${VOLUMES_PATH}/umami/db`: deploy stops until you move it with the
-upgrade script, see [Upgrading Postgres 16 to 18](../../docs/usage/postgres-upgrade.md).
+The database runs Postgres 19, in `${VOLUMES_PATH}/umami/postgres/19/docker`. An install made
+before rostok 1.22 keeps Postgres 16 data in `${VOLUMES_PATH}/umami/db`, and one from 1.22 to 1.35
+keeps Postgres 18 data in `${VOLUMES_PATH}/umami/postgres/18/docker`: deploy stops until you move
+it with the upgrade script, see [Upgrading Postgres to 19](../../docs/usage/postgres-upgrade.md).
 
 ## Database network
 

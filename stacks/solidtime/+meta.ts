@@ -33,7 +33,7 @@ export default {
     },
     {
       key: "SOLIDTIME_DB_IMAGE_TAG",
-      default: "18-alpine",
+      default: "19-alpine",
       required: false,
     },
     {

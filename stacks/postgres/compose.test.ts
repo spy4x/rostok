@@ -1,5 +1,5 @@
 // Guards how the plain Postgres stack can be reached (spy4x/rostok#599): a host port on 127.0.0.1
-// only, no Traefik router, no shared `proxy` network, and data where Postgres 18 keeps it.
+// only, no Traefik router, no shared `proxy` network, and data where Postgres 19 keeps it.
 
 import { assertEquals } from "@std/assert"
 import { parse } from "yaml"
@@ -52,6 +52,6 @@ Deno.test("postgres: the container cannot gain privileges after it starts", () =
   assertEquals(db.security_opt, ["no-new-privileges:true"])
 })
 
-Deno.test("postgres: the data folder is mounted where Postgres 18 keeps its data", () => {
+Deno.test("postgres: the data folder is mounted where Postgres 19 keeps its data", () => {
   assertEquals(db.volumes, ["${VOLUMES_PATH}/postgres/data:/var/lib/postgresql:z"])
 })

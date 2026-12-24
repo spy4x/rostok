@@ -11,7 +11,7 @@ networks:
 services:
   glitchtip-db:
     container_name: hl-glitchtip-db
-    image: postgres:${GLITCHTIP_DB_IMAGE_TAG:-18-alpine}
+    image: postgres:${GLITCHTIP_DB_IMAGE_TAG:-19-alpine}
     restart: unless-stopped
     # GlitchTip partitions its event tables. A query that spans partitions locks each one and its
     # indexes, so Postgres' default of 64 locks runs out; GlitchTip's own compose file sets 512.

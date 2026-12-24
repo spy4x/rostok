@@ -84,8 +84,8 @@ Deno.test("glitchtip: the router has no sign-in middleware, so SDKs can post eve
   ])
 })
 
-Deno.test("glitchtip: the database runs Postgres 18 with the lock budget GlitchTip asks for", () => {
+Deno.test("glitchtip: the database runs Postgres 19 with the lock budget GlitchTip asks for", () => {
   const db = compose.services["glitchtip-db"]
-  assertEquals(db.image, "postgres:18-alpine")
+  assertEquals(db.image, "postgres:19-alpine")
   assertEquals(db.command, ["postgres", "-c", "max_locks_per_transaction=512"])
 })
