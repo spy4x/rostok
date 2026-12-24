@@ -35,6 +35,29 @@ declare a key, so both stacks can live on one server.
 
 Deploy stops with an error while the gRPC host or the secret is empty.
 
+### Extra lane (`ci-agent-extra`)
+
+To run a second Woodpecker agent on the same machine alongside `ci-agent` (for example, a reserved
+label-routed lane), enable the `ci-agent-extra` Compose profile:
+
+```sh
+COMPOSE_PROFILES=ci-agent-extra
+```
+
+Without that profile, only `ci-agent` runs and existing single-agent hosts are unchanged. The extra
+lane shares `CI_AGENT_IMAGE_TAG` and `CI_AGENT_GRPC_DOMAIN` with `ci-agent` and falls back to the
+matching `CI_AGENT_*` variable when an override below is unset or empty:
+
+| Key                            | Default               | Meaning                                                            |
+| ------------------------------ | --------------------- | ------------------------------------------------------------------ |
+| `CI_AGENT_EXTRA_SECRET`        | `CI_AGENT_SECRET`     | Optional per-agent secret; falls back to `CI_AGENT_SECRET`         |
+| `CI_AGENT_EXTRA_MAX_WORKFLOWS` | `1`                   | Workflows the extra lane runs at once                              |
+| `CI_AGENT_EXTRA_CPU_SET`       | `CI_AGENT_CPU_SET`    | CPUs extra-lane workflows may use, such as `6-7`                   |
+| `CI_AGENT_EXTRA_CPU_SHARES`    | `CI_AGENT_CPU_SHARES` | CPU priority of extra-lane workflow containers                     |
+| `CI_AGENT_EXTRA_MEM_LIMIT`     | `CI_AGENT_MEM_LIMIT`  | Memory per extra-lane workflow container in bytes, swap included   |
+| `CI_AGENT_EXTRA_SHM_SIZE`      | `CI_AGENT_SHM_SIZE`   | `/dev/shm` per extra-lane workflow container in bytes              |
+| `CI_AGENT_EXTRA_AGENT_LABELS`  | empty                 | Labels the extra lane reports, such as `!lane=priority` ("Labels") |
+
 Each workflow runs as its own containers next to the agent, outside the agent's memory and CPU
 limits. Size `CI_AGENT_MAX_WORKFLOWS` to the machine's free memory and cores, and set
 `CI_AGENT_CPU_SET` to keep a core or two free for the machine's other work. Set
@@ -64,6 +87,13 @@ routes by size:
 - the weaker agent: `!size=small`. The `!` makes it take only workflows that set the label;
 - a project's light workflow (format, lint, type-check, unit tests): `labels: { size: small }`.
 
+To keep a reserved lane on the same host with `ci-agent-extra`, pair a wildcard label on general
+agents with an exclusive label on the extra lane:
+
+- general agents: `lane=*` (they take unlabelled workflows and any `lane` value);
+- extra lane: `!lane=priority` (`CI_AGENT_EXTRA_AGENT_LABELS`). It takes only workflows that set
+  `labels: { lane: priority }`, keeping it free when the general queue is full.
+
 A workflow that sets a label waits until an agent reports it, so give the agents their labels
 before any workflow sets one.
 
@@ -83,9 +113,10 @@ pipeline should not reach.
 
 ## Data
 
-`${VOLUMES_PATH}/ci-agent/agent.conf` keeps the id the server gave the agent, so a
-restart does not register a new agent. It has no backup: when it is lost, the agent registers
-again once, and you can delete the old entry in the server's agent list.
+`${VOLUMES_PATH}/ci-agent/agent.conf` keeps the id the server gave `ci-agent`, and
+`${VOLUMES_PATH}/ci-agent-extra/agent.conf` keeps the id for `ci-agent-extra`, so a restart does
+not register a new agent. Neither has a backup: when one is lost, that agent registers again once,
+and you can delete the old entry in the server's agent list.
 
 ## Image tags
 
@@ -93,6 +124,6 @@ Under `IMAGE_POLICY=pinned`, `rostok stack add` writes the exact version, and
 `rostok images update` moves it (see [commands](../../docs/commands.md)). Keep it on the server's
 version.
 
-| Variable             | Default   | Image                                                |
-| -------------------- | --------- | ---------------------------------------------------- |
-| `CI_AGENT_IMAGE_TAG` | `v3.19.0` | `woodpeckerci/woodpecker-agent` (service `ci-agent`) |
+| Variable             | Default   | Image                                                                      |
+| -------------------- | --------- | -------------------------------------------------------------------------- |
+| `CI_AGENT_IMAGE_TAG` | `v3.19.0` | `woodpeckerci/woodpecker-agent` (services `ci-agent` and `ci-agent-extra`) |

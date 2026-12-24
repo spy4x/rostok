@@ -6,6 +6,7 @@ import { interpolate, renderCompose } from "../compose-interpolate.ts"
 
 interface Service {
   container_name: string
+  profiles?: string[]
   user: string
   group_add: string[]
   environment: string[]
@@ -29,11 +30,11 @@ async function rawServices(stack: string): Promise<Record<string, Service>> {
 }
 
 /** The agent service after interpolating compose.yml with `vars`. */
-async function agent(vars: Record<string, string>): Promise<Service> {
+async function agent(vars: Record<string, string>, name = "ci-agent"): Promise<Service> {
   const compose = parse(await renderCompose("ci-agent", vars)) as {
     services: Record<string, Service>
   }
-  return compose.services["ci-agent"]
+  return compose.services[name]
 }
 
 Deno.test("ci-agent compose.yml: connects to the gRPC host over TLS on 443 with the shared secret", async () => {
@@ -122,5 +123,89 @@ Deno.test("ci-agent compose.yml: passes each step limit on, memory to swap too, 
     "WOODPECKER_BACKEND_DOCKER_LIMIT_MEM_SWAP=8589934592",
     "WOODPECKER_BACKEND_DOCKER_LIMIT_SHM_SIZE=2147483648",
     "WOODPECKER_AGENT_LABELS=!size=small",
+  ])
+})
+
+Deno.test("ci-agent compose.yml: ci-agent-extra is opt-in with its own state and matches ci-agent access", async () => {
+  const services = await rawServices("ci-agent")
+  const base = services["ci-agent"]
+  const extra = services["ci-agent-extra"]
+  assertEquals(extra.container_name, "hl-ci-agent-extra")
+  assertEquals(extra.profiles, ["ci-agent-extra"])
+  assertEquals(extra.user, base.user)
+  assertEquals(extra.group_add, base.group_add)
+  assertEquals(extra.security_opt, base.security_opt)
+  assertEquals(extra.restart, base.restart)
+  assertEquals(extra.labels, undefined)
+  assertEquals(extra.depends_on, undefined)
+
+  const rendered = await agent(env, "ci-agent-extra")
+  assertEquals(rendered.volumes.includes("/var/run/docker.sock:/var/run/docker.sock"), true)
+  assertEquals(rendered.volumes.includes("/srv/volumes/ci-agent-extra:/etc/woodpecker:z"), true)
+})
+
+Deno.test("ci-agent compose.yml: ci-agent-extra defaults to 1 workflow and falls back to base settings", async () => {
+  const service = await agent({
+    ...env,
+    CI_AGENT_CPU_SET: "2-5",
+    CI_AGENT_CPU_SHARES: "256",
+    CI_AGENT_MEM_LIMIT: "8589934592",
+    CI_AGENT_SHM_SIZE: "2147483648",
+    CI_AGENT_AGENT_LABELS: "lane=default",
+  }, "ci-agent-extra")
+  assertEquals(
+    service.environment.filter((e) =>
+      /^WOODPECKER_(SERVER|GRPC_SECURE|AGENT_SECRET|MAX_WORKFLOWS)=/.test(e)
+    ),
+    [
+      "WOODPECKER_SERVER=grpc.ci.example.com:443",
+      "WOODPECKER_GRPC_SECURE=true",
+      "WOODPECKER_AGENT_SECRET=test-secret",
+      "WOODPECKER_MAX_WORKFLOWS=1",
+    ],
+  )
+  assertEquals(limits(service), [
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_SET=2-5",
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_SHARES=256",
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_MEM=8589934592",
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_MEM_SWAP=8589934592",
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_SHM_SIZE=2147483648",
+    "WOODPECKER_AGENT_LABELS=",
+  ])
+})
+
+Deno.test("ci-agent compose.yml: ci-agent-extra overrides secret, concurrency, limits, and labels", async () => {
+  const service = await agent({
+    ...env,
+    CI_AGENT_CPU_SET: "2-5",
+    CI_AGENT_CPU_SHARES: "256",
+    CI_AGENT_MEM_LIMIT: "8589934592",
+    CI_AGENT_SHM_SIZE: "2147483648",
+    CI_AGENT_EXTRA_SECRET: "extra-secret",
+    CI_AGENT_EXTRA_MAX_WORKFLOWS: "2",
+    CI_AGENT_EXTRA_CPU_SET: "6-7",
+    CI_AGENT_EXTRA_CPU_SHARES: "512",
+    CI_AGENT_EXTRA_MEM_LIMIT: "4294967296",
+    CI_AGENT_EXTRA_SHM_SIZE: "1073741824",
+    CI_AGENT_EXTRA_AGENT_LABELS: "!lane=priority",
+  }, "ci-agent-extra")
+  assertEquals(
+    service.environment.filter((e) =>
+      /^WOODPECKER_(SERVER|GRPC_SECURE|AGENT_SECRET|MAX_WORKFLOWS)=/.test(e)
+    ),
+    [
+      "WOODPECKER_SERVER=grpc.ci.example.com:443",
+      "WOODPECKER_GRPC_SECURE=true",
+      "WOODPECKER_AGENT_SECRET=extra-secret",
+      "WOODPECKER_MAX_WORKFLOWS=2",
+    ],
+  )
+  assertEquals(limits(service), [
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_SET=6-7",
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_SHARES=512",
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_MEM=4294967296",
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_MEM_SWAP=4294967296",
+    "WOODPECKER_BACKEND_DOCKER_LIMIT_SHM_SIZE=1073741824",
+    "WOODPECKER_AGENT_LABELS=!lane=priority",
   ])
 })
