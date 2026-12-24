@@ -6,6 +6,7 @@
 
 import { assertEquals, assertStringIncludes } from "@std/assert"
 import { buildCheckScript, INCOMPLETE, REFUSE } from "../../stacks/gitea/before.deploy.ts"
+import { buildCheckScript as buildPostgresCheckScript } from "../../stacks/postgres/before.deploy.ts"
 
 const SCRIPT = new URL("./upgrade.sh", import.meta.url).pathname
 
@@ -67,6 +68,7 @@ exit 0`
  */
 const FAKE_MV =
   `[ "$1" = "$FAKE_OLD_DIR" ] && [ "$FAKE_KILL" = before ] && { kill -KILL "$PPID"; exit 1; }
+case "$1" in */19) [ "$FAKE_MV_FAIL_19" != 1 ] || exit 1 ;; esac
 /bin/mv "$@"; code=$?
 [ "$1" = "$FAKE_OLD_DIR" ] && [ "$FAKE_KILL" = after ] && kill -KILL "$PPID"
 exit "$code"`
@@ -90,11 +92,12 @@ interface Run {
   log: string
 }
 
-/** Runs upgrade.sh under `shell` on `<root>/gitea` with the fakes on PATH and `env` added. */
+/** Runs upgrade.sh under `shell` on `<root>/<stack>` with the fakes on PATH and `env` added. */
 async function upgrade(
   shell: string,
   root: string,
   env: Record<string, string> = {},
+  stack = "gitea",
 ): Promise<Run> {
   const bin = `${root}/fake-bin`
   await Deno.mkdir(bin, { recursive: true })
@@ -104,13 +107,13 @@ async function upgrade(
   const log = `${root}/docker.log`
   await Deno.writeTextFile(log, "")
   const out = await new Deno.Command(shell, {
-    args: [SCRIPT, root, "gitea"],
+    args: [SCRIPT, root, stack],
     env: {
       PATH: `${bin}:/usr/bin:/bin`,
       FAKE_LOG: log,
-      FAKE_OLD: `${root}/gitea/db`,
-      FAKE_OLD_DIR: `${root}/gitea/db`,
-      FAKE_NEW: `${root}/gitea/postgres`,
+      FAKE_OLD: `${root}/${stack}/db`,
+      FAKE_OLD_DIR: `${root}/${stack}/db`,
+      FAKE_NEW: `${root}/${stack}/postgres`,
       ...env,
     },
     clearEnv: true,
@@ -258,6 +261,58 @@ for (const shell of SHELLS) {
       assertEquals((await names(`${root}/gitea`)).includes(STOPPED), false, run.all)
       assertEquals(await guard(root), REFUSE)
     })
+  })
+
+  Deno.test(`upgrade.sh (${sh}): a failed PG18->PG19 rollback that cannot move 19 keeps the marker`, async () => {
+    await withPg18Data(async (root) => {
+      const env = {
+        FAKE_OLD: `${root}/gitea/postgres`,
+        FAKE_OLD_DIR: `${root}/gitea/postgres/18`,
+        FAKE_VER_NUM: "180007",
+        FAKE_RESTORE: "error",
+        FAKE_MV_FAIL_19: "1",
+      }
+      const run = await upgrade(shell, root, env)
+      assertEquals(run.code, 1, run.all)
+      assertEquals(
+        (await names(`${root}/gitea/postgres`)).includes(".upgrade-incomplete"),
+        true,
+        run.all,
+      )
+      assertEquals(await guard(root), INCOMPLETE)
+    })
+  })
+
+  Deno.test(`upgrade.sh (${sh}): stack=postgres upgrades data/18/docker to data/19/docker`, async () => {
+    const root = await Deno.makeTempDir()
+    try {
+      await Deno.mkdir(`${root}/postgres/data/18/docker`, { recursive: true })
+      await Deno.writeTextFile(`${root}/postgres/data/18/docker/PG_VERSION`, "18\n")
+      const pgGuard = async () =>
+        (await new Deno.Command("sh", {
+          args: ["-c", buildPostgresCheckScript(root)],
+          stdout: "null",
+        }).output()).code
+      assertEquals(await pgGuard(), REFUSE)
+      const env = {
+        FAKE_OLD: `${root}/postgres/data`,
+        FAKE_OLD_DIR: `${root}/postgres/data/18`,
+        FAKE_NEW: `${root}/postgres/data`,
+        FAKE_VER_NUM: "180007",
+      }
+      const run = await upgrade(shell, root, env, "postgres")
+      assertEquals(run.code, 0, run.all)
+      assertStringIncludes(run.log, "hl-postgres")
+      assertEquals(await names(`${root}/postgres/data`), ["19"])
+      const kept = (await names(`${root}/postgres`)).filter((n) => n.startsWith("db-pg18-"))
+      assertEquals(kept.length, 1, run.all)
+      assertEquals(await pgGuard(), 0)
+      const again = await upgrade(shell, root, env, "postgres")
+      assertEquals(again.code, 0, again.all)
+      assertStringIncludes(again.all, "already upgraded")
+    } finally {
+      await Deno.remove(root, { recursive: true })
+    }
   })
 
   Deno.test(`upgrade.sh (${sh}): a kill -9 right after moving PG18 leaves marker the guard refuses on`, async () => {

@@ -56,7 +56,10 @@ docker exec -it hl-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ## Data and backups
 
 Data lives in `${VOLUMES_PATH}/postgres/data`. Postgres 19 keeps it in a subfolder per major
-version (`19/docker`), so the stack mounts the parent, `/var/lib/postgresql`. Deploy leaves the
+version (`19/docker`), so the stack mounts the parent, `/var/lib/postgresql`. An install made before
+rostok 1.36 keeps Postgres 18 data in `${VOLUMES_PATH}/postgres/data/18/docker`: deploy stops until
+you move it with the upgrade script, see
+[Upgrading Postgres to 19](../../docs/usage/postgres-upgrade.md). Deploy leaves the
 folder's owner alone (`keepOwner`): the image sets it on first start.
 
 The backup stops `hl-postgres`, copies `${VOLUMES_PATH}/postgres` with Restic and starts it again,

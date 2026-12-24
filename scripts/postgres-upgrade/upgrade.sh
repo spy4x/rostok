@@ -19,9 +19,14 @@ volumes=${1:?$usage}
 stack=${2:?$usage}
 image=${PG_UPGRADE_IMAGE:-postgres:19-alpine}
 
-db=hl-$stack-db
+if [ "$stack" = postgres ]; then
+  db=hl-postgres
+  new=$volumes/$stack/data
+else
+  db=hl-$stack-db
+  new=$volumes/$stack/postgres
+fi
 legacy=$volumes/$stack/db
-new=$volumes/$stack/postgres
 tmp=$db-upgrade-$$
 # Present from before the old folder is moved until the new one's row counts match it.
 # stacks/<stack>/before.deploy.ts reads the same path.
@@ -184,15 +189,21 @@ rollback() {
   else
     if [ -e "$marker" ]; then
       if [ -d "$kept" ] && [ ! -e "$old" ]; then
+        moved_failed=true
         if [ "$(ls -A "$new")" != .upgrade-incomplete ]; then
           failed=$volumes/$stack/postgres-failed-$stamp
-          mkdir -m 755 -p "$failed"
-          for entry in "$new"/*; do
-            [ -e "$entry" ] || continue
-            mv "$entry" "$failed/"
-          done
+          if mkdir -m 755 "$failed"; then
+            for entry in "$new"/*; do
+              [ -e "$entry" ] || continue
+              mv "$entry" "$failed/" || moved_failed=false
+            done
+          else
+            moved_failed=false
+          fi
         fi
-        mv "$kept" "$old" && rm -f -- "$marker"
+        if mv "$kept" "$old" && [ "$moved_failed" = true ]; then
+          rm -f -- "$marker"
+        fi
       elif [ -d "$old" ]; then
         rm -f -- "$marker"
       fi

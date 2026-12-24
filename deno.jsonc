@@ -265,6 +265,7 @@
       "!stacks/solidtime/before.deploy.ts",
       "!stacks/solidtime/compose.yml",
       "!stacks/postgres/+meta.ts",
+      "!stacks/postgres/before.deploy.ts",
       "!stacks/postgres/compose.yml",
       "!stacks/docker-registry/+meta.ts",
       "!stacks/docker-registry/compose.yml",

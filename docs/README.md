@@ -17,7 +17,7 @@
 - [Disaster recovery](usage/disaster-recovery.md) — backup, restore, spin up a new server
 - [Monitoring](usage/monitoring.md) — health checks, metrics, updates and where alerts go
 - [Security matrix](usage/security-matrix.md) — per stack: exposure, login, network, what to set first
-- [Upgrading Postgres 16 to 18](usage/postgres-upgrade.md) — move gitea, umami or caldiy data once
+- [Upgrading Postgres to 19](usage/postgres-upgrade.md) — move gitea, umami, caldiy, glitchtip, solidtime or postgres data once
 
 ## Design
 

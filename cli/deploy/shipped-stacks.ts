@@ -148,6 +148,7 @@ export const SHIPPED_STACK_FILES: Record<string, readonly string[]> = {
     "compose.yml",
   ],
   postgres: [
+    "before.deploy.ts",
     "compose.yml",
   ],
   "docker-registry": [

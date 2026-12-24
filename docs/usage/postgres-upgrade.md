@@ -1,10 +1,12 @@
 # Upgrading Postgres to 19
 
-The `gitea`, `umami`, `caldiy`, `glitchtip` and `solidtime` stacks run Postgres 19, with data in
-`${VOLUMES_PATH}/<stack>/postgres/19/docker`. Older installs keep their data in one of two places:
+The `gitea`, `umami`, `caldiy`, `glitchtip`, `solidtime` and `postgres` stacks run Postgres 19,
+with data in `${VOLUMES_PATH}/<stack>/postgres/19/docker` (or `${VOLUMES_PATH}/postgres/data/19/docker`
+for the standalone `postgres` stack). Older installs keep their data in one of two places:
 
 - **Postgres 16 or older** (up to rostok 1.21): `${VOLUMES_PATH}/<stack>/db`.
-- **Postgres 18** (rostok 1.22 to 1.35): `${VOLUMES_PATH}/<stack>/postgres/18/docker`.
+- **Postgres 18** (rostok 1.22 to 1.35): `${VOLUMES_PATH}/<stack>/postgres/18/docker` (or
+  `${VOLUMES_PATH}/postgres/data/18/docker` for `postgres`).
 
 A Postgres 19 server cannot read either format, so starting it on the new path would create an
 empty database and make the app look as if all its data were gone.
@@ -21,10 +23,10 @@ This version runs Postgres 19 in /srv/volumes/gitea/postgres/19/docker and would
 ## Pinned image tags
 
 If you pinned the database tag (`GITEA_DB_IMAGE_TAG`, `UMAMI_DB_IMAGE_TAG`, `CALDIY_DB_IMAGE_TAG`,
-`GLITCHTIP_DB_IMAGE_TAG` or `SOLIDTIME_DB_IMAGE_TAG`, as `IMAGE_POLICY=pinned` does), set it to a
-19 tag such as `19-alpine`, or remove it to use the default, before you deploy. This holds for the
-server `.env` and for the stack's `envs` in `config.json` alike. `rostok deploy` stops while it
-names Postgres 18 or older.
+`GLITCHTIP_DB_IMAGE_TAG`, `SOLIDTIME_DB_IMAGE_TAG` or `POSTGRES_IMAGE_TAG`, as `IMAGE_POLICY=pinned`
+does), set it to a 19 tag such as `19-alpine` (`19.0-alpine` for `postgres`), or remove it to use
+the default, before you deploy. This holds for the server `.env` and for the stack's `envs` in
+`config.json` alike. `rostok deploy` stops while it names Postgres 18 or older.
 
 ## Upgrade an existing install
 
