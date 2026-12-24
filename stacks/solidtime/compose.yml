@@ -52,7 +52,7 @@ x-solidtime-environment: &solidtime-environment
 services:
   solidtime-db:
     container_name: hl-solidtime-db
-    image: postgres:${SOLIDTIME_DB_IMAGE_TAG:-18-alpine}
+    image: postgres:${SOLIDTIME_DB_IMAGE_TAG:-19-alpine}
     restart: unless-stopped
     environment:
       - POSTGRES_DB=solidtime

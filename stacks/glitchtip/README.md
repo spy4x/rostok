@@ -6,7 +6,7 @@ own. GlitchTip groups the errors into issues, keeps their stack traces and sends
 webhook.
 
 The stack runs three containers: GlitchTip itself (`hl-glitchtip`: the web app, the ingest API and
-the task worker in one process), its own PostgreSQL 18 (`hl-glitchtip-db`) and Valkey
+the task worker in one process), its own PostgreSQL 19 (`hl-glitchtip-db`) and Valkey
 (`hl-glitchtip-valkey`, the task queue and cache). Plan for about 1 GB of RAM.
 
 ## Access
@@ -19,7 +19,7 @@ the same host from any origin, with only the key in their DSN.
 | Variable                     | Default               | Meaning                                                   |
 | ---------------------------- | --------------------- | --------------------------------------------------------- |
 | `GLITCHTIP_IMAGE_TAG`        | `7.0.0`               | Image tag of `glitchtip/glitchtip`                        |
-| `GLITCHTIP_DB_IMAGE_TAG`     | `18-alpine`           | Image tag of `postgres` (service `glitchtip-db`)          |
+| `GLITCHTIP_DB_IMAGE_TAG`     | `19-alpine`           | Image tag of `postgres` (service `glitchtip-db`)          |
 | `GLITCHTIP_VALKEY_IMAGE_TAG` | `9.2.1-alpine`        | Image tag of `valkey/valkey` (service `glitchtip-valkey`) |
 | `GLITCHTIP_DOMAIN`           | `errors.${DOMAIN}`    | Public host; DSNs and links in mail use it                |
 | `GLITCHTIP_DB_PASSWORD`      | generated             | PostgreSQL password                                       |
@@ -107,6 +107,10 @@ your URLs, and with it on anyone with a project could make GlitchTip probe hosts
 
 `backup.ts` stops the stack and backs up `${VOLUMES_PATH}/glitchtip`: the database (`postgres/`),
 the uploaded files (`uploads/`) and Valkey's snapshot (`valkey/`, not needed for a restore).
+
+An install made before rostok 1.36 keeps Postgres 18 data in
+`${VOLUMES_PATH}/glitchtip/postgres/18/docker`: deploy stops until you move it with the upgrade
+script, see [Upgrading Postgres to 19](../../docs/usage/postgres-upgrade.md).
 
 ## Network
 

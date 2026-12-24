@@ -1,13 +1,13 @@
 # Postgres
 
-A plain PostgreSQL 18 database for a project on this server, backed up with the server's other
+A plain PostgreSQL 19 database for a project on this server, backed up with the server's other
 stacks. It has no web interface and no Traefik router.
 
 ## Configuration
 
 | Variable               | Default       | Meaning                                                   |
 | ---------------------- | ------------- | --------------------------------------------------------- |
-| `POSTGRES_IMAGE_TAG`   | `18.7-alpine` | Image tag of `postgres`                                   |
+| `POSTGRES_IMAGE_TAG`   | `19.0-alpine` | Image tag of `postgres`                                   |
 | `POSTGRES_DB_NAME`     | `app`         | Database created on first start                           |
 | `POSTGRES_DB_USER`     | `app`         | Its owner, the user apps sign in as                       |
 | `POSTGRES_DB_PASSWORD` | generated     | That user's password                                      |
@@ -55,8 +55,8 @@ docker exec -it hl-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 
 ## Data and backups
 
-Data lives in `${VOLUMES_PATH}/postgres/data`. Postgres 18 keeps it in a subfolder per major
-version (`18/docker`), so the stack mounts the parent, `/var/lib/postgresql`. Deploy leaves the
+Data lives in `${VOLUMES_PATH}/postgres/data`. Postgres 19 keeps it in a subfolder per major
+version (`19/docker`), so the stack mounts the parent, `/var/lib/postgresql`. Deploy leaves the
 folder's owner alone (`keepOwner`): the image sets it on first start.
 
 The backup stops `hl-postgres`, copies `${VOLUMES_PATH}/postgres` with Restic and starts it again,
@@ -68,5 +68,5 @@ it: the database comes back as it was at the backup.
 
 ## Resources
 
-- [PostgreSQL documentation](https://www.postgresql.org/docs/18/)
+- [PostgreSQL documentation](https://www.postgresql.org/docs/19/)
 - [Docker image](https://hub.docker.com/_/postgres)

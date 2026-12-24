@@ -1,6 +1,6 @@
 // Stack metadata for `postgres`.
 //
-// A plain PostgreSQL 18 database for a project on the server, with backups. No Traefik router:
+// A plain PostgreSQL 19 database for a project on the server, with backups. No Traefik router:
 // apps on the same server reach it on the `hl-postgres` network, and a script on the host through
 // an optional port on 127.0.0.1. The password is generated.
 
@@ -16,7 +16,7 @@ export default {
   variables: [
     {
       key: "POSTGRES_IMAGE_TAG",
-      default: "18.7-alpine",
+      default: "19.0-alpine",
       required: false,
     },
     {

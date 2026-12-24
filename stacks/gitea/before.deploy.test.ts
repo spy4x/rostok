@@ -1,4 +1,4 @@
-// Tests the Postgres 18 guard shared by gitea, umami and caldiy (#363).
+// Tests the Postgres 19 guard shared by gitea, umami, caldiy, glitchtip and solidtime (#363).
 
 import { assert, assertEquals, assertStringIncludes, assertThrows } from "@std/assert"
 import {
@@ -54,7 +54,8 @@ async function fakePath(
 
 const cases: { name: string; dirs: string[]; code: number }[] = [
   { name: "passes a fresh install with no stack folder", dirs: [], code: 0 },
-  { name: "passes a stack folder without the old db folder", dirs: ["gitea/data"], code: 0 },
+  { name: "passes a stack folder without old db data", dirs: ["gitea/data"], code: 0 },
+  { name: "passes when the new folder exists and is empty", dirs: ["gitea/postgres"], code: 0 },
   { name: "refuses while only the old db folder exists", dirs: ["gitea/db"], code: REFUSE },
   {
     name: "refuses when the new folder exists but holds no data",
@@ -62,13 +63,28 @@ const cases: { name: string; dirs: string[]; code: number }[] = [
     code: REFUSE,
   },
   {
-    name: "passes once the new folder holds Postgres 18 data",
-    dirs: ["gitea/db", "gitea/postgres/18/docker"],
+    name: "refuses when only Postgres 18 data exists",
+    dirs: ["gitea/postgres/18/docker"],
+    code: REFUSE,
+  },
+  {
+    name: "refuses when Postgres 17 data exists without 19",
+    dirs: ["gitea/postgres/17/docker"],
+    code: REFUSE,
+  },
+  {
+    name: "passes once the new folder holds Postgres 19 data",
+    dirs: ["gitea/db", "gitea/postgres/19/docker"],
+    code: 0,
+  },
+  {
+    name: "passes once Postgres 19 data exists alongside older 18 data",
+    dirs: ["gitea/postgres/18/docker", "gitea/postgres/19/docker"],
     code: 0,
   },
   {
     name: "passes after the upgrade moved the old folder",
-    dirs: ["gitea/postgres/18/docker"],
+    dirs: ["gitea/postgres/19/docker"],
     code: 0,
   },
 ]
@@ -85,7 +101,7 @@ for (const c of cases) {
 }
 
 Deno.test("postgres guard: a path with a quote and spaces stays one argument", async () => {
-  const root = await volumes("it's a dir/gitea/db")
+  const root = await volumes("it's a dir/gitea/postgres/18/docker")
   try {
     assertEquals(await runCheck(`${root}/it's a dir`, "gitea"), REFUSE)
   } finally {
@@ -94,7 +110,7 @@ Deno.test("postgres guard: a path with a quote and spaces stays one argument", a
 })
 
 Deno.test("postgres guard: a local server gets the refusal naming the upgrade step", async () => {
-  const root = await volumes("umami/db")
+  const root = await volumes("umami/postgres/18/docker")
   try {
     const env = (key: string) =>
       ({ VOLUMES_PATH: root, SSH_LOCAL: "true" } as Record<string, string>)[key]
@@ -102,6 +118,7 @@ Deno.test("postgres guard: a local server gets the refusal naming the upgrade st
     assert(message !== undefined)
     assertStringIncludes(message, `sudo sh upgrade.sh ${root} umami`)
     assertStringIncludes(message, "docs/usage/postgres-upgrade.md")
+    assertStringIncludes(message, "Postgres 19")
   } finally {
     await Deno.remove(root, { recursive: true })
   }
@@ -155,16 +172,17 @@ Deno.test("postgres guard: the stack name comes from a file or jsr.io URL", () =
   assertThrows(() => stackFromUrl("file:///tmp/before.deploy.ts"))
 })
 
-Deno.test("postgres guard: umami and caldiy ship the same file as gitea", async () => {
+Deno.test("postgres guard: umami, caldiy, glitchtip and solidtime ship the same file as gitea", async () => {
   const read = (stack: string) =>
     Deno.readTextFile(new URL(`../${stack}/before.deploy.ts`, import.meta.url))
   const gitea = await read("gitea")
-  assertEquals(await read("umami"), gitea)
-  assertEquals(await read("caldiy"), gitea)
+  for (const stack of ["umami", "caldiy", "glitchtip", "solidtime"]) {
+    assertEquals(await read(stack), gitea, stack)
+  }
 })
 
 Deno.test("postgres guard: refuses while an upgrade did not finish", async () => {
-  const root = await volumes("gitea/postgres/18/docker")
+  const root = await volumes("gitea/postgres/19/docker")
   try {
     await Deno.writeTextFile(`${root}/gitea/postgres/.upgrade-incomplete`, "kept\n")
     assertEquals(await runCheck(root, "gitea"), INCOMPLETE)
@@ -179,28 +197,40 @@ Deno.test("postgres guard: refuses while an upgrade did not finish", async () =>
   }
 })
 
-Deno.test("postgres guard: a DB tag of Postgres 17 or older is refused", () => {
-  for (const tag of ["16", "16.9", "16-alpine", "16.9@sha256:abc", "17.2-alpine"]) {
+Deno.test("postgres guard: a DB tag of Postgres 18 or older is refused", () => {
+  for (
+    const tag of [
+      "16",
+      "16.9",
+      "16-alpine",
+      "16.9@sha256:abc",
+      "17.2-alpine",
+      "18",
+      "18-alpine",
+      "18.7-alpine",
+      "18.7@sha256:abc",
+    ]
+  ) {
     const message = oldTagRefusal("gitea", tag)
     assert(message !== undefined, tag)
     assertStringIncludes(message, `GITEA_DB_IMAGE_TAG=${tag}`)
   }
-  for (const tag of [undefined, "18-alpine", "18.6", "19", "latest", "latest@sha256:abc"]) {
+  for (const tag of [undefined, "19", "19-alpine", "19.0", "20", "latest", "latest@sha256:abc"]) {
     assertEquals(oldTagRefusal("gitea", tag), undefined, tag)
   }
 })
 
-Deno.test("postgres guard: a pinned Postgres 16 tag fails even after the upgrade", async () => {
-  const root = await volumes("caldiy/postgres/18/docker")
+Deno.test("postgres guard: a pinned Postgres 18 tag fails even after the upgrade", async () => {
+  const root = await volumes("caldiy/postgres/19/docker")
   try {
     const env = (key: string) =>
-      ({ VOLUMES_PATH: root, SSH_LOCAL: "true", CALDIY_DB_IMAGE_TAG: "16.9" } as Record<
+      ({ VOLUMES_PATH: root, SSH_LOCAL: "true", CALDIY_DB_IMAGE_TAG: "18.7" } as Record<
         string,
         string
       >)[key]
     const message = await check(env, "caldiy")
     assert(message !== undefined)
-    assertStringIncludes(message, "CALDIY_DB_IMAGE_TAG=16.9 names Postgres 16")
+    assertStringIncludes(message, "CALDIY_DB_IMAGE_TAG=18.7 names Postgres 18")
   } finally {
     await Deno.remove(root, { recursive: true })
   }
@@ -230,7 +260,7 @@ Deno.test("postgres guard: a user that is not root asks sudo and uses its answer
 })
 
 Deno.test("postgres guard: a postgres folder it cannot list asks sudo, not a refusal (#657)", async () => {
-  const root = await volumes("gitea/db", "gitea/postgres/18/docker")
+  const root = await volumes("gitea/db", "gitea/postgres/19/docker")
   try {
     const asUser = { PATH: await fakePath(root, "1000", 7, true) }
     assertEquals(await runCheck(root, "gitea", asUser), 7)

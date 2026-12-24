@@ -39,7 +39,7 @@ export default {
     },
     {
       key: "CALDIY_DB_IMAGE_TAG",
-      default: "18-alpine",
+      default: "19-alpine",
       required: false,
     },
     {
