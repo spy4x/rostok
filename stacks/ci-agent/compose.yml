@@ -53,7 +53,8 @@ services:
 
   # Optional second Woodpecker agent lane on the same host (enabled with
   # COMPOSE_PROFILES=ci-agent-extra), for example to keep one reserved label-routed lane beside
-  # the general `ci-agent`. Settings without an explicit override fall back to `CI_AGENT_*`.
+  # the general `ci-agent`. Only the secret and step limits fall back to `CI_AGENT_*`;
+  # `CI_AGENT_EXTRA_MAX_WORKFLOWS` defaults to 1 and `CI_AGENT_EXTRA_AGENT_LABELS` defaults to empty.
   ci-agent-extra:
     container_name: hl-ci-agent-extra
     profiles: ["ci-agent-extra"]
@@ -66,6 +67,9 @@ services:
       - WOODPECKER_GRPC_SECURE=true
       # Uses its own per-agent secret when set; otherwise shares CI_AGENT_SECRET.
       - WOODPECKER_AGENT_SECRET=${CI_AGENT_EXTRA_SECRET:-${CI_AGENT_SECRET:?}}
+      # Keep its agent id in a separate file inside the shared `ci-agent` folder so deploy does
+      # not need to create a second volume directory when this profile is off.
+      - WOODPECKER_AGENT_CONFIG_FILE=/etc/woodpecker/agent-extra.conf
       - WOODPECKER_BACKEND=docker
       - WOODPECKER_MAX_WORKFLOWS=${CI_AGENT_EXTRA_MAX_WORKFLOWS:-1}
       - WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_SET=${CI_AGENT_EXTRA_CPU_SET:-${CI_AGENT_CPU_SET:-}}
@@ -76,8 +80,8 @@ services:
       - WOODPECKER_AGENT_LABELS=${CI_AGENT_EXTRA_AGENT_LABELS:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      # Separate agent.conf so the extra lane keeps its own agent id.
-      - ${VOLUMES_PATH}/ci-agent-extra:/etc/woodpecker:z
+      # Shared folder with `ci-agent`; WOODPECKER_AGENT_CONFIG_FILE keeps the two agent ids apart.
+      - ${VOLUMES_PATH}/ci-agent:/etc/woodpecker:z
     restart: unless-stopped
     deploy:
       resources:

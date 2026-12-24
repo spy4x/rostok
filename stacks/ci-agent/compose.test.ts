@@ -2,6 +2,7 @@
 
 import { assertEquals, assertThrows } from "@std/assert"
 import { parse } from "yaml"
+import { extractVolumePaths } from "../../cli/deploy/volumes.ts"
 import { interpolate, renderCompose } from "../compose-interpolate.ts"
 
 interface Service {
@@ -11,6 +12,7 @@ interface Service {
   group_add: string[]
   environment: string[]
   volumes: string[]
+  deploy?: unknown
   security_opt: string[]
   restart: string
   labels?: string[]
@@ -126,7 +128,7 @@ Deno.test("ci-agent compose.yml: passes each step limit on, memory to swap too, 
   ])
 })
 
-Deno.test("ci-agent compose.yml: ci-agent-extra is opt-in with its own state and matches ci-agent access", async () => {
+Deno.test("ci-agent compose.yml: ci-agent-extra is opt-in, reuses ci-agent volume with its own config file, and matches ci-agent limits", async () => {
   const services = await rawServices("ci-agent")
   const base = services["ci-agent"]
   const extra = services["ci-agent-extra"]
@@ -134,14 +136,22 @@ Deno.test("ci-agent compose.yml: ci-agent-extra is opt-in with its own state and
   assertEquals(extra.profiles, ["ci-agent-extra"])
   assertEquals(extra.user, base.user)
   assertEquals(extra.group_add, base.group_add)
+  assertEquals(extra.deploy, base.deploy)
   assertEquals(extra.security_opt, base.security_opt)
   assertEquals(extra.restart, base.restart)
   assertEquals(extra.labels, undefined)
   assertEquals(extra.depends_on, undefined)
 
+  const composeText = await Deno.readTextFile(new URL("./compose.yml", import.meta.url))
+  assertEquals(extractVolumePaths([composeText], env), ["/srv/volumes/ci-agent"])
+
   const rendered = await agent(env, "ci-agent-extra")
   assertEquals(rendered.volumes.includes("/var/run/docker.sock:/var/run/docker.sock"), true)
-  assertEquals(rendered.volumes.includes("/srv/volumes/ci-agent-extra:/etc/woodpecker:z"), true)
+  assertEquals(rendered.volumes.includes("/srv/volumes/ci-agent:/etc/woodpecker:z"), true)
+  assertEquals(
+    rendered.environment.includes("WOODPECKER_AGENT_CONFIG_FILE=/etc/woodpecker/agent-extra.conf"),
+    true,
+  )
 })
 
 Deno.test("ci-agent compose.yml: ci-agent-extra defaults to 1 workflow and falls back to base settings", async () => {

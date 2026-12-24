@@ -38,15 +38,21 @@ Deploy stops with an error while the gRPC host or the secret is empty.
 ### Extra lane (`ci-agent-extra`)
 
 To run a second Woodpecker agent on the same machine alongside `ci-agent` (for example, a reserved
-label-routed lane), enable the `ci-agent-extra` Compose profile:
+label-routed lane), add the `ci-agent-extra` Compose profile to `servers/<server>/.env` (every
+stack on that server reads `COMPOSE_PROFILES`):
 
 ```sh
 COMPOSE_PROFILES=ci-agent-extra
 ```
 
-Without that profile, only `ci-agent` runs and existing single-agent hosts are unchanged. The extra
-lane shares `CI_AGENT_IMAGE_TAG` and `CI_AGENT_GRPC_DOMAIN` with `ci-agent` and falls back to the
-matching `CI_AGENT_*` variable when an override below is unset or empty:
+On a fresh deploy without that profile, only `ci-agent` starts. Removing `ci-agent-extra` from
+`COMPOSE_PROFILES` later leaves a running extra agent up because `rostok deploy` does not pass
+`--remove-orphans`: to turn it off, pause the agent in Woodpecker, wait for it to go idle, and run
+`docker rm -f hl-ci-agent-extra`.
+
+The extra lane shares `CI_AGENT_IMAGE_TAG` and `CI_AGENT_GRPC_DOMAIN` with `ci-agent`. Only the
+secret and step limits fall back to `CI_AGENT_*` when unset or empty; `CI_AGENT_EXTRA_MAX_WORKFLOWS`
+defaults to `1` and `CI_AGENT_EXTRA_AGENT_LABELS` defaults to empty:
 
 | Key                            | Default               | Meaning                                                            |
 | ------------------------------ | --------------------- | ------------------------------------------------------------------ |
@@ -114,9 +120,10 @@ pipeline should not reach.
 ## Data
 
 `${VOLUMES_PATH}/ci-agent/agent.conf` keeps the id the server gave `ci-agent`, and
-`${VOLUMES_PATH}/ci-agent-extra/agent.conf` keeps the id for `ci-agent-extra`, so a restart does
-not register a new agent. Neither has a backup: when one is lost, that agent registers again once,
-and you can delete the old entry in the server's agent list.
+`${VOLUMES_PATH}/ci-agent/agent-extra.conf` (via `WOODPECKER_AGENT_CONFIG_FILE`) keeps the id for
+`ci-agent-extra` in the same folder, so a restart does not register a new agent. Neither has a
+backup: when one is lost, that agent registers again once, and you can delete the old entry in the
+server's agent list.
 
 ## Image tags
 
