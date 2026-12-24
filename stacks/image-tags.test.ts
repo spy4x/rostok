@@ -23,6 +23,8 @@ const DERIVED = new Map([
   // release.
   ["solidtime/solidtime-scheduler", "${SOLIDTIME_IMAGE_TAG:-0.23.0}"],
   ["solidtime/solidtime-queue", "${SOLIDTIME_IMAGE_TAG:-0.23.0}"],
+  // Both ci-agent lanes run the same Woodpecker agent image tag.
+  ["ci-agent/ci-agent-extra", "${CI_AGENT_IMAGE_TAG:-v3.19.0}"],
 ])
 
 interface Service {

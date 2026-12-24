@@ -50,3 +50,48 @@ services:
       # logs an nnp_transition denial when runc switches into them. The exec still works; this
       # stops the noise.
       - label=level:s0
+
+  # Optional second Woodpecker agent lane on the same host (enabled with
+  # COMPOSE_PROFILES=ci-agent-extra), for example to keep one reserved label-routed lane beside
+  # the general `ci-agent`. Only the secret and step limits fall back to `CI_AGENT_*`;
+  # `CI_AGENT_EXTRA_MAX_WORKFLOWS` defaults to 1 and `CI_AGENT_EXTRA_AGENT_LABELS` defaults to empty.
+  ci-agent-extra:
+    container_name: hl-ci-agent-extra
+    profiles: ["ci-agent-extra"]
+    image: woodpeckerci/woodpecker-agent:${CI_AGENT_IMAGE_TAG:-v3.19.0}
+    user: "${PUID:-1000}:${PGID:-1000}"
+    group_add:
+      - "${DOCKER_GROUP_ID:-990}" # Allow access to docker.sock
+    environment:
+      - WOODPECKER_SERVER=${CI_AGENT_GRPC_DOMAIN:?}:443
+      - WOODPECKER_GRPC_SECURE=true
+      # Uses its own per-agent secret when set; otherwise shares CI_AGENT_SECRET.
+      - WOODPECKER_AGENT_SECRET=${CI_AGENT_EXTRA_SECRET:-${CI_AGENT_SECRET:?}}
+      # Keep its agent id in a separate file inside the shared `ci-agent` folder so deploy does
+      # not need to create a second volume directory when this profile is off.
+      - WOODPECKER_AGENT_CONFIG_FILE=/etc/woodpecker/agent-extra.conf
+      - WOODPECKER_BACKEND=docker
+      - WOODPECKER_MAX_WORKFLOWS=${CI_AGENT_EXTRA_MAX_WORKFLOWS:-1}
+      - WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_SET=${CI_AGENT_EXTRA_CPU_SET:-${CI_AGENT_CPU_SET:-}}
+      - WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_SHARES=${CI_AGENT_EXTRA_CPU_SHARES:-${CI_AGENT_CPU_SHARES:-0}}
+      - WOODPECKER_BACKEND_DOCKER_LIMIT_MEM=${CI_AGENT_EXTRA_MEM_LIMIT:-${CI_AGENT_MEM_LIMIT:-0}}
+      - WOODPECKER_BACKEND_DOCKER_LIMIT_MEM_SWAP=${CI_AGENT_EXTRA_MEM_LIMIT:-${CI_AGENT_MEM_LIMIT:-0}}
+      - WOODPECKER_BACKEND_DOCKER_LIMIT_SHM_SIZE=${CI_AGENT_EXTRA_SHM_SIZE:-${CI_AGENT_SHM_SIZE:-0}}
+      - WOODPECKER_AGENT_LABELS=${CI_AGENT_EXTRA_AGENT_LABELS:-}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Shared folder with `ci-agent`; WOODPECKER_AGENT_CONFIG_FILE keeps the two agent ids apart.
+      - ${VOLUMES_PATH}/ci-agent:/etc/woodpecker:z
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: "1"
+    security_opt:
+      - no-new-privileges:true
+      - label=type:container_runtime_t # Required for SELinux to access docker.sock
+      # No MCS categories: with no-new-privileges, every `docker exec` (a healthcheck, a shell)
+      # logs an nnp_transition denial when runc switches into them. The exec still works; this
+      # stops the noise.
+      - label=level:s0

@@ -58,5 +58,38 @@ export default {
       default: "",
       required: false,
     },
+    // Optional second lane (`COMPOSE_PROFILES=ci-agent-extra`). Keys whose compose fallback
+    // references the matching `CI_AGENT_*` variable omit `default` here.
+    {
+      key: "CI_AGENT_EXTRA_SECRET",
+      required: false,
+      secret: true,
+    },
+    {
+      key: "CI_AGENT_EXTRA_MAX_WORKFLOWS",
+      default: "1",
+      required: false,
+    },
+    {
+      key: "CI_AGENT_EXTRA_CPU_SET",
+      required: false,
+    },
+    {
+      key: "CI_AGENT_EXTRA_CPU_SHARES",
+      required: false,
+    },
+    {
+      key: "CI_AGENT_EXTRA_MEM_LIMIT",
+      required: false,
+    },
+    {
+      key: "CI_AGENT_EXTRA_SHM_SIZE",
+      required: false,
+    },
+    {
+      key: "CI_AGENT_EXTRA_AGENT_LABELS",
+      default: "",
+      required: false,
+    },
   ],
 } satisfies StackMeta
