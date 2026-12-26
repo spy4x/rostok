@@ -25,6 +25,8 @@ const DERIVED = new Map([
   ["solidtime/solidtime-queue", "${SOLIDTIME_IMAGE_TAG:-0.23.0}"],
   // Both ci-agent lanes run the same Woodpecker agent image tag.
   ["ci-agent/ci-agent-extra", "${CI_AGENT_IMAGE_TAG:-v3.19.0}"],
+  // Both gh-runner services run the same GitHub Actions runner image tag.
+  ["gh-runner/gh-runner-2", "${GH_RUNNER_IMAGE_TAG:-2.339.1}"],
 ])
 
 interface Service {

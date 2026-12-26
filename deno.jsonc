@@ -248,6 +248,8 @@
       "!stacks/woodpecker/db-helper.ts",
       "!stacks/ci-agent/+meta.ts",
       "!stacks/ci-agent/compose.yml",
+      "!stacks/gh-runner/+meta.ts",
+      "!stacks/gh-runner/compose.yml",
       "!stacks/usememos/+meta.ts",
       "!stacks/usememos/compose.yml",
       "!stacks/victoria-metrics/+meta.ts",

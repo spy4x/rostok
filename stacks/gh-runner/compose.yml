@@ -1,0 +1,76 @@
+services:
+  # Self-hosted GitHub Actions runner using the host Docker socket. Sets RUN_AS_ROOT=false so the
+  # entrypoint configures docker group membership and workdir permissions as root, then drops to
+  # the `runner` user (no-new-privileges allows dropping from root while blocking re-escalation).
+  # RUNNER_WORKDIR uses the same absolute path on host and container so container actions mount
+  # workspace files accurately.
+  gh-runner:
+    container_name: hl-gh-runner
+    image: myoung34/github-runner:${GH_RUNNER_IMAGE_TAG:-2.339.1}
+    environment:
+      - RUNNER_SCOPE=${GH_RUNNER_SCOPE:-org}
+      - ORG_NAME=${GH_RUNNER_ORG_NAME:-}
+      - REPO_URL=${GH_RUNNER_REPO_URL:-}
+      - ACCESS_TOKEN=${GH_RUNNER_ACCESS_TOKEN:-}
+      - APP_ID=${GH_RUNNER_APP_ID:-}
+      - APP_PRIVATE_KEY=${GH_RUNNER_APP_PRIVATE_KEY:-}
+      - EPHEMERAL=${GH_RUNNER_EPHEMERAL:-true}
+      - RUN_AS_ROOT=false
+      - RUNNER_NAME_PREFIX=${GH_RUNNER_NAME_PREFIX:-hl-gh-runner}
+      - RANDOM_RUNNER_SUFFIX=true
+      - LABELS=${GH_RUNNER_LABELS:-docker}
+      - RUNNER_GROUP=${GH_RUNNER_GROUP:-}
+      - RUNNER_WORKDIR=${VOLUMES_PATH}/gh-runner
+      - DISABLE_AUTO_UPDATE=true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${VOLUMES_PATH}/gh-runner:${VOLUMES_PATH}/gh-runner:z
+    restart: unless-stopped
+    shm_size: ${GH_RUNNER_SHM_SIZE:-2G}
+    deploy:
+      resources:
+        limits:
+          memory: ${GH_RUNNER_MEM_LIMIT:-8G}
+          cpus: "${GH_RUNNER_CPUS:-4}"
+          pids: ${GH_RUNNER_PIDS_LIMIT:-2048}
+    security_opt:
+      - no-new-privileges:true
+      - label=type:container_runtime_t # Required for SELinux to access docker.sock
+      - label=level:s0
+
+  # Optional second concurrent runner on the same host (`COMPOSE_PROFILES=gh-runner-2`). Uses its
+  # own matching host/container workdir so two concurrent jobs do not overwrite each other's files.
+  gh-runner-2:
+    container_name: hl-gh-runner-2
+    profiles: ["gh-runner-2"]
+    image: myoung34/github-runner:${GH_RUNNER_IMAGE_TAG:-2.339.1}
+    environment:
+      - RUNNER_SCOPE=${GH_RUNNER_SCOPE:-org}
+      - ORG_NAME=${GH_RUNNER_ORG_NAME:-}
+      - REPO_URL=${GH_RUNNER_REPO_URL:-}
+      - ACCESS_TOKEN=${GH_RUNNER_ACCESS_TOKEN:-}
+      - APP_ID=${GH_RUNNER_APP_ID:-}
+      - APP_PRIVATE_KEY=${GH_RUNNER_APP_PRIVATE_KEY:-}
+      - EPHEMERAL=${GH_RUNNER_EPHEMERAL:-true}
+      - RUN_AS_ROOT=false
+      - RUNNER_NAME_PREFIX=${GH_RUNNER_NAME_PREFIX:-hl-gh-runner}-2
+      - RANDOM_RUNNER_SUFFIX=true
+      - LABELS=${GH_RUNNER_LABELS:-docker}
+      - RUNNER_GROUP=${GH_RUNNER_GROUP:-}
+      - RUNNER_WORKDIR=${VOLUMES_PATH}/gh-runner-2
+      - DISABLE_AUTO_UPDATE=true
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${VOLUMES_PATH}/gh-runner-2:${VOLUMES_PATH}/gh-runner-2:z
+    restart: unless-stopped
+    shm_size: ${GH_RUNNER_SHM_SIZE:-2G}
+    deploy:
+      resources:
+        limits:
+          memory: ${GH_RUNNER_MEM_LIMIT:-8G}
+          cpus: "${GH_RUNNER_CPUS:-4}"
+          pids: ${GH_RUNNER_PIDS_LIMIT:-2048}
+    security_opt:
+      - no-new-privileges:true
+      - label=type:container_runtime_t # Required for SELinux to access docker.sock
+      - label=level:s0
