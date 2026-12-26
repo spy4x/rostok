@@ -20,6 +20,7 @@ interface Service {
       limits?: {
         memory?: string
         cpus?: string
+        pids?: number | string
       }
     }
   }
@@ -48,7 +49,7 @@ async function runner(vars: Record<string, string>, name = "gh-runner"): Promise
   return compose.services[name]
 }
 
-Deno.test("gh-runner compose.yml: defaults to ephemeral org runner with pinned auto-update disabled", async () => {
+Deno.test("gh-runner compose.yml: defaults to ephemeral non-root org runner with pinned auto-update disabled", async () => {
   const service = await runner(env)
   assertEquals(service.container_name, "hl-gh-runner")
   assertEquals(service.image, "myoung34/github-runner:2.339.1")
@@ -66,11 +67,12 @@ Deno.test("gh-runner compose.yml: defaults to ephemeral org runner with pinned a
       "APP_ID=",
       "APP_PRIVATE_KEY=",
       "EPHEMERAL=true",
+      "RUN_AS_ROOT=false",
       "RUNNER_NAME_PREFIX=hl-gh-runner",
       "RANDOM_RUNNER_SUFFIX=true",
-      "LABELS=self-hosted,linux,x64",
+      "LABELS=docker",
       "RUNNER_GROUP=",
-      "RUNNER_WORKDIR=/tmp/runner",
+      "RUNNER_WORKDIR=/srv/volumes/gh-runner",
       "DISABLE_AUTO_UPDATE=true",
     ]
   ) {
@@ -86,7 +88,7 @@ Deno.test("gh-runner compose.yml: supports repo scope and GitHub App auth", asyn
     GH_RUNNER_APP_ID: "123456",
     GH_RUNNER_APP_PRIVATE_KEY: "test-private-key",
     GH_RUNNER_EPHEMERAL: "false",
-    GH_RUNNER_LABELS: "self-hosted,linux,x64,docker",
+    GH_RUNNER_LABELS: "docker,heavy",
     GH_RUNNER_GROUP: "private-ci",
     GH_RUNNER_NAME_PREFIX: "ci-box",
   })
@@ -100,8 +102,9 @@ Deno.test("gh-runner compose.yml: supports repo scope and GitHub App auth", asyn
       "APP_ID=123456",
       "APP_PRIVATE_KEY=test-private-key",
       "EPHEMERAL=false",
+      "RUN_AS_ROOT=false",
       "RUNNER_NAME_PREFIX=ci-box",
-      "LABELS=self-hosted,linux,x64,docker",
+      "LABELS=docker,heavy",
       "RUNNER_GROUP=private-ci",
     ]
   ) {
@@ -109,16 +112,21 @@ Deno.test("gh-runner compose.yml: supports repo scope and GitHub App auth", asyn
   }
 })
 
-Deno.test("gh-runner compose.yml: applies resource limits, docker socket, and SELinux labels", async () => {
+Deno.test("gh-runner compose.yml: applies deploy limits including pids, matching workdir mount, and security_opt", async () => {
   const service = await runner(env)
+  assertEquals(service.pids_limit, undefined)
   assertEquals(service.volumes, [
     "/var/run/docker.sock:/var/run/docker.sock",
-    "/srv/volumes/gh-runner:/tmp/runner:z",
+    "/srv/volumes/gh-runner:/srv/volumes/gh-runner:z",
   ])
   assertEquals(service.shm_size, "2G")
-  assertEquals(String(service.pids_limit), "2048")
-  assertEquals(service.deploy?.resources?.limits, { memory: "8G", cpus: "4" })
+  assertEquals(service.deploy?.resources?.limits, {
+    memory: "8G",
+    cpus: "4",
+    pids: 2048,
+  })
   assertEquals(service.security_opt, [
+    "no-new-privileges:true",
     "label=type:container_runtime_t",
     "label=level:s0",
   ])
@@ -130,12 +138,16 @@ Deno.test("gh-runner compose.yml: applies resource limits, docker socket, and SE
     GH_RUNNER_PIDS_LIMIT: "4096",
     GH_RUNNER_SHM_SIZE: "4G",
   })
+  assertEquals(custom.pids_limit, undefined)
   assertEquals(custom.shm_size, "4G")
-  assertEquals(String(custom.pids_limit), "4096")
-  assertEquals(custom.deploy?.resources?.limits, { memory: "12G", cpus: "6" })
+  assertEquals(custom.deploy?.resources?.limits, {
+    memory: "12G",
+    cpus: "6",
+    pids: 4096,
+  })
 })
 
-Deno.test("gh-runner compose.yml: gh-runner-2 is opt-in with its own workdir and runner name prefix", async () => {
+Deno.test("gh-runner compose.yml: gh-runner-2 is opt-in with its own matching workdir, non-root execution, and prefix", async () => {
   const services = await rawServices("gh-runner")
   const base = services["gh-runner"]
   const second = services["gh-runner-2"]
@@ -143,6 +155,7 @@ Deno.test("gh-runner compose.yml: gh-runner-2 is opt-in with its own workdir and
   assertEquals(second.profiles, ["gh-runner-2"])
   assertEquals(second.image, base.image)
   assertEquals(second.restart, base.restart)
+  assertEquals(second.pids_limit, undefined)
   assertEquals(second.deploy, base.deploy)
   assertEquals(second.security_opt, base.security_opt)
   assertEquals(second.labels, undefined)
@@ -157,8 +170,10 @@ Deno.test("gh-runner compose.yml: gh-runner-2 is opt-in with its own workdir and
   const rendered = await runner(env, "gh-runner-2")
   assertEquals(rendered.volumes, [
     "/var/run/docker.sock:/var/run/docker.sock",
-    "/srv/volumes/gh-runner-2:/tmp/runner:z",
+    "/srv/volumes/gh-runner-2:/srv/volumes/gh-runner-2:z",
   ])
+  assertEquals(rendered.environment.includes("RUN_AS_ROOT=false"), true)
+  assertEquals(rendered.environment.includes("RUNNER_WORKDIR=/srv/volumes/gh-runner-2"), true)
   assertEquals(rendered.environment.includes("RUNNER_NAME_PREFIX=hl-gh-runner-2"), true)
 })
 

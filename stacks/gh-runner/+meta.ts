@@ -57,7 +57,7 @@ export default {
     },
     {
       key: "GH_RUNNER_LABELS",
-      default: "self-hosted,linux,x64",
+      default: "docker",
       required: false,
     },
     {
