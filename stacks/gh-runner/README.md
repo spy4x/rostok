@@ -50,7 +50,8 @@ Declared in `+meta.ts`. Server-level key `VOLUMES_PATH` is shared by every stack
 | `GH_RUNNER_SHM_SIZE`        | `2G`           | `/dev/shm` size for browser or database steps                    |
 
 Set either `GH_RUNNER_ACCESS_TOKEN` or both `GH_RUNNER_APP_ID` and `GH_RUNNER_APP_PRIVATE_KEY`.
-The container entrypoint validates the scope and auth combination on startup.
+Verify `GH_RUNNER_SCOPE`, `GH_RUNNER_ORG_NAME`, and `GH_RUNNER_REPO_URL` before deploying: the
+upstream entrypoint treats unrecognized `RUNNER_SCOPE` values as `repo` rather than rejecting them.
 
 ## Second concurrent runner (`gh-runner-2`)
 
