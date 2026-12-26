@@ -125,6 +125,9 @@ export const SHIPPED_STACK_FILES: Record<string, readonly string[]> = {
   "ci-agent": [
     "compose.yml",
   ],
+  "gh-runner": [
+    "compose.yml",
+  ],
   usememos: [
     "compose.yml",
   ],

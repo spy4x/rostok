@@ -78,6 +78,8 @@ monitoring stacks work together: [monitoring](monitoring.md).
 - [woodpecker](../../stacks/woodpecker/README.md) — CI/CD pipeline
 - [ci-agent](../../stacks/ci-agent/README.md) — extra
   Woodpecker agent on a second machine
+- [gh-runner](../../stacks/gh-runner/README.md) — self-hosted
+  ephemeral GitHub Actions runner for private orgs or repos
 - [docker-registry](../../stacks/docker-registry/README.md) — private
   Docker image registry
 - [docker-sock-proxy](../../stacks/docker-sock-proxy/README.md) —
